@@ -251,8 +251,8 @@ class Spotlight(Gtk.Window):
 
 # ------------------------------------------------------------------ Launchpad
 class LpIcon(Gtk.DrawingArea):
-    """A Launchpad icon that can grow smoothly: drawn at BASE px, up to BASE * MAX under the pointer."""
-    BASE = 80; MAX = 1.26
+    """A Launchpad icon that grows a little, smoothly, under the pointer: drawn at BASE px, up to BASE * MAX."""
+    BASE = 80; MAX = 1.13
     def __init__(self, gicon):
         super().__init__()
         self.scale = 1.0; self.target = 1.0
@@ -309,7 +309,7 @@ class Launchpad(Gtk.Window):
         self.connect("map", self.hover_start); self.connect("unmap", self.hover_stop)
         self.populate()
 
-    # ---- hover: the icon under the pointer grows and its neighbours follow, like a ripple
+    # ---- hover: the icon under the pointer grows a little and eases back when the pointer leaves
     def hover_start(self, *_):
         if not self._tick and not os.path.exists(os.path.join(HOME, ".config", "summit", "no-launchpad-hover")):
             self._last = None; self._still = 0
@@ -330,7 +330,7 @@ class Launchpad(Gtk.Window):
             ic = getattr(c, "icon", None)
             if ic is None or not c.get_mapped(): continue
             a = ic.get_allocation()
-            if radius is None: radius = (c.get_allocation().width + 18) * 1.5
+            if radius is None: radius = (c.get_allocation().width + 18) * 0.72     # the icon under the pointer; neighbours stay put
             t = ic.translate_coordinates(self, a.width / 2, a.height / 2)
             if t is None: continue
             d = math.hypot(px - t[0], py - t[1])

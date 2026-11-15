@@ -1,16 +1,12 @@
 {
-  "version": "1.29.0",
-  "build": 12900,
-  "restart": "reboot",
+  "version": "1.29.1",
+  "build": 12901,
+  "restart": "session",
   "notes": [
-    "New look: a black-and-white Summit mark (two peaks, one snow line) on the startup screen, in the menu bar, About and the installer",
-    "Photo wallpapers: eight real mountain and landscape photographs (Summit, Dolomites, Yosemite, Alpine Lake, Highlands, Desert, Dunes, Coast), each with a day picture for Light and a night picture for Dark. Summit is the new default; the colour wallpapers are still there",
-    "Windows open, close and minimise more slowly and settle gently instead of snapping",
-    "Launchpad: the icon under the pointer grows and its neighbours follow in a ripple",
-    "The same red, yellow and green window buttons in every app, including apps that draw their own title bar, App Store apps, Chrome and Firefox",
-    "iCloud (in Launchpad): Mail, Photos, iCloud Drive, Notes, Reminders, Calendar, Contacts, Find My, Pages, Numbers, Keynote, Apple Music and Apple TV in their own windows, signed in with your Apple Account on Apple's page",
-    "Summit Drop (in Launchpad): send photos and files to and from an iPhone, iPad or Mac on the same Wi-Fi by scanning a code; nothing to install on the Apple device",
-    "Settings → Sharing: a new Apple section with iCloud, Summit Drop, iPhone and iPad by cable (they appear in Files), Macs on this network, and AirPlay Speakers"
+    "Windows no longer show a full-size outline before they appear: the shadow and frosted backdrop now wait until the window has nearly finished opening, and the grow effect is gentler",
+    "Launchpad: the hover effect is smaller and stays on the icon under the pointer",
+    "Magic Mouse: fixed a case where it connects but does not move or scroll with newer Bluetooth software",
+    "Menu bar: the app name stays next to the Summit menu instead of drifting to the middle on newer systems"
   ],
   "apt": {
     "install": [

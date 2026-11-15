@@ -40,6 +40,15 @@
       <property name="bold-application-name" type="bool" value="true"/>
       <property name="compact-mode" type="bool" value="false"/>
       <property name="expand" type="bool" value="false"/>
+      <!-- newer versions of this plugin read the same three settings from here; without them the app name
+           sits in the middle of the bar instead of next to the Summit menu -->
+      <property name="plugins" type="empty">
+        <property name="plugin-2" type="empty">
+          <property name="bold-application-name" type="bool" value="true"/>
+          <property name="compact-mode" type="bool" value="false"/>
+          <property name="expand" type="bool" value="false"/>
+        </property>
+      </property>
     </property>
     <property name="plugin-3" type="string" value="separator">
       <property name="expand" type="bool" value="true"/>
