@@ -1,9 +1,12 @@
 {
-  "version": "2.0.2",
-  "build": 20002,
-  "restart": "none",
+  "version": "2.0.3",
+  "build": 20003,
+  "restart": "session",
   "notes": [
-    "Summit OS 2.0 alpha 2: installs to a drive and takes its updates over the air"
+    "Magic Mouse: it connected but did not move or scroll. Debian's newer Bluetooth software sends mice down a different input path than the one Summit's driver uses; Summit now keeps the classic path",
+    "Windows no longer show a full-size outline before they appear: the shadow and frosted backdrop now wait until the window has nearly finished opening, and the grow effect is gentler",
+    "Launchpad: the hover effect is smaller and stays on the icon under the pointer",
+    "Menu bar: the app name is back next to the Summit menu, in bold, instead of floating in the middle of the bar"
   ],
   "apt": {
     "install": []

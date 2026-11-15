@@ -1,2 +1,3 @@
 /usr/share/applications/org.pulseaudio.pavucontrol.desktop /usr/share/applications/org.pulseaudio.pavucontrol.desktop.summit-orig
 /usr/share/backgrounds/xfce/xfce-x.svg /usr/share/backgrounds/xfce/xfce-x.svg.summit-orig
+/usr/share/applications/calamares.desktop /usr/share/applications/calamares.desktop.summit-orig

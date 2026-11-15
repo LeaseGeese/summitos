@@ -34,6 +34,13 @@ if [ -f /usr/share/xdg-desktop-portal/xfce-portals.conf ] && [ ! -e "$HOME/.conf
 fi
 # 1.29.0: the same window buttons in every app (App Store apps and browsers; see summit-window-buttons)
 summit-window-buttons >/dev/null 2>&1
+# the app name in the menu bar belongs next to the Summit menu, in bold. Newer versions of the plugin that
+# shows it read their settings from a second place and otherwise centre the name in the bar
+if [ "$(xfconf-query -c xfce4-panel -p /plugins/plugin-2 2>/dev/null)" = appmenu ]; then
+  for kv in expand=false bold-application-name=true compact-mode=false; do
+    xfconf-query -c xfce4-panel -p "/plugins/plugin-2/plugins/plugin-2/${kv%%=*}" -n -t bool -s "${kv#*=}" >/dev/null 2>&1
+  done
+fi
 # 1.29.0: photo wallpapers. The drawn Forest and Meadow pictures are gone and the default is now the Summit
 # photograph; anyone still on the old default or a removed picture moves to it once (other choices are kept)
 if [ ! -e "$HOME/.config/summit/walls-1290" ]; then
