@@ -1,0 +1,123 @@
+#!/bin/sh
+# Summit OS firewall.
+#
+# Rule of the house: nothing from outside may start a conversation with this computer unless a Sharing
+# feature that needs it is switched on, and then only devices on the same home or office network may.
+# Everything this computer starts itself (browsing, updates, AirPlay to a TV...) works as usual.
+#
+#   summit-firewall apply     load the rules for the current state (run at start-up and after every change)
+#   summit-firewall status    print: state=on|off  loaded=yes|no  open=<services>
+#   summit-firewall on|off    master switch (off = no filtering at all; remembered across restarts)
+#
+# What is open is never stored as a list that could go stale:
+#   - Remote Login and File Sharing are open exactly while their services are switched on
+#   - Screen Sharing, AirPlay Receiver, AirPlay Speakers and Summit Drop are opened by those features when they start and
+#     recorded under /run, which is emptied at every restart; they open again when the feature starts again
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+OFF_FLAG=/etc/summit/firewall-off
+SESSION=/run/summit-firewall/session
+RULES=/run/summit-firewall/rules.nft
+
+open_services() {
+  if systemctl -q is-active ssh.service 2>/dev/null || systemctl -q is-active ssh.socket 2>/dev/null || systemctl -q is-enabled ssh.service 2>/dev/null; then echo ssh; fi
+  if systemctl -q is-active smbd.service 2>/dev/null || systemctl -q is-enabled smbd.service 2>/dev/null; then echo files; fi
+  for s in screen airplay drop speakers; do [ -e "$SESSION/$s" ] && echo "$s"; done
+  return 0
+}
+
+# the doors each feature needs (TCP ports ; UDP ports)
+ports() {
+  case "$1" in
+    ssh)     echo "22 ;" ;;
+    files)   echo "445 ;" ;;
+    screen)  echo "5900 ;" ;;
+    airplay) echo "7000, 7001, 7100 ; 6000, 6001, 7011" ;;
+    drop)    echo "8765-8774 ;" ;;
+    speakers) echo "; 32768-60999" ;;     # AirPlay speakers answer on a port chosen at the moment (timing and control)
+  esac
+}
+
+build() {
+  mkdir -p /run/summit-firewall "$SESSION"; chmod 755 /run/summit-firewall "$SESSION"
+  NEW=$(mktemp /run/summit-firewall/rules.XXXXXX) || return 1
+  {
+    cat <<'NFT'
+table inet summit
+delete table inet summit
+table inet summit {
+  # "the same network": private home/office address ranges and link-local addresses
+  set lan4 { type ipv4_addr; flags interval; elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } }
+  set lan6 { type ipv6_addr; flags interval; elements = { fe80::/10, fc00::/7 } }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept comment "replies to what this computer asked for"
+    ct state invalid drop
+    iifname "lo" accept comment "programs on this computer talking to each other"
+    iifname != "lo" ip daddr 127.0.0.0/8 drop comment "faked local addresses"
+    iifname != "lo" ip6 daddr ::1 drop
+
+    # the network's own housekeeping
+    udp sport 67 udp dport 68 accept comment "getting an address (DHCP)"
+    ip6 saddr fe80::/10 udp dport 546 accept comment "getting an IPv6 address"
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-router-solicit, mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
+    icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
+    icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept
+    ip saddr @lan4 icmp type echo-request limit rate 5/second accept comment "ping, from the same network only"
+    ip6 saddr @lan6 icmpv6 type echo-request limit rate 5/second accept
+    ip protocol igmp accept
+
+    # finding and being found by name on the same network (Bonjour: printers, Macs, AirPlay)
+    ip saddr @lan4 udp dport 5353 accept
+    ip6 saddr @lan6 udp dport 5353 accept
+    # answers to this computer's own searches for printers, TVs and speakers (Bonjour and "cast to TV" discovery
+    # send the question to everyone and get the answers back from each device, which the connection tracking
+    # cannot pair up on its own)
+    ip saddr @lan4 udp sport { 1900, 5353 } udp dport 32768-60999 accept
+    ip6 saddr @lan6 udp sport { 1900, 5353 } udp dport 32768-60999 accept
+NFT
+    for s in $(open_services); do
+      p=$(ports "$s"); tcp=${p%%;*}; udp=${p#*;}
+      tcp=$(echo "$tcp" | sed 's/^ *//; s/ *$//'); udp=$(echo "$udp" | sed 's/^ *//; s/ *$//')
+      echo "    # Sharing: $s (same network only)"
+      [ -n "$tcp" ] && { echo "    ip saddr @lan4 tcp dport { $tcp } accept"; echo "    ip6 saddr @lan6 tcp dport { $tcp } accept"; }
+      [ -n "$udp" ] && { echo "    ip saddr @lan4 udp dport { $udp } accept"; echo "    ip6 saddr @lan6 udp dport { $udp } accept"; }
+    done
+    cat <<'NFT'
+    counter comment "everything else is dropped silently"
+  }
+  chain forward {
+    # this computer does not pass traffic between networks (that is switched off in the kernel); when someone
+    # shares a wired connection on purpose, NetworkManager sets up its own rules for it
+    type filter hook forward priority filter; policy accept;
+  }
+  chain output {
+    type filter hook output priority filter; policy accept;
+  }
+}
+NFT
+  } > "$NEW"
+  mv "$NEW" "$RULES"
+}
+
+case "${1:-}" in
+  apply)
+    # one change at a time (several Sharing features can start together when someone signs in)
+    mkdir -p /run/summit-firewall; exec 9>/run/summit-firewall/lock; flock -w 30 9
+    if [ -e "$OFF_FLAG" ]; then
+      nft list table inet summit >/dev/null 2>&1 && nft delete table inet summit
+      exit 0
+    fi
+    build
+    nft -c -f "$RULES" || { echo "summit-firewall: the rules did not pass their check; keeping the rules already loaded" >&2; exit 1; }
+    nft -f "$RULES" ;;
+  on)  rm -f "$OFF_FLAG"; exec "$0" apply ;;
+  off) mkdir -p /etc/summit; : > "$OFF_FLAG"; exec "$0" apply ;;
+  status)
+    [ -e "$OFF_FLAG" ] && st=off || st=on
+    if [ "$(id -u)" = 0 ]; then nft list table inet summit >/dev/null 2>&1 && ld=yes || ld=no
+    else systemctl -q is-active summit-firewall.service && ld=yes || ld=no; fi       # reading the rules needs the administrator
+    echo "state=$st loaded=$ld open=$(open_services | tr '\n' ' ' | sed 's/ $//')" ;;
+  *) echo "usage: summit-firewall apply|status|on|off" >&2; exit 64 ;;
+esac

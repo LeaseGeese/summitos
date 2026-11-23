@@ -1,0 +1,498 @@
+#!/usr/bin/python3
+"""summit-encrypt-home: encrypt one account's home folder with that account's login password.
+
+What it gives: everything in the home folder is stored scrambled on the drive. It is unlocked when the
+person signs in with their password and is unreadable on a drive that was removed, or on this computer
+before that person has signed in since it was switched on. A printed recovery key can unlock it if the
+password is ever lost or reset. It uses the Linux kernel's built-in file encryption (fscrypt, AES-256).
+
+How switching it on works (two steps, so the recovery key is in the person's hands before anything moves):
+  start USER     (password on standard input) check the password, create an empty encrypted folder beside
+                 the home folder, create the recovery key and print it once. Nothing has been moved yet.
+  finish USER    sign the person out, copy the home folder into the encrypted folder, check the copy, and
+                 put it in the home folder's place. The original is kept, untouched, under another name.
+  (automatic)    after the person has signed in to the encrypted home successfully, the kept original is
+                 erased. Until then `undo` puts everything back exactly as it was.
+
+  status [USER]  one line of JSON: state off | prepared | copying | waiting | on, and what is pending
+  cancel USER    after start, before finish: throw the empty encrypted folder away
+  undo USER      after finish, before the original was erased: put the original home folder back
+  recover        finish or undo anything a power cut interrupted (run at start-up, before sign-in is possible)
+  watch          wait for pending sign-ins and erase kept originals (also runs recover first)
+
+Everything here runs as the administrator; Settings calls it through /usr/local/libexec/summit-security-helper.
+"""
+import json, os, pwd, re, secrets, shutil, subprocess, sys, time
+
+STATE_DIR = "/var/lib/summit-encrypt"
+RUN_DIR = "/run/summit-encrypt"                 # in memory only: gone at power-off
+LOG = "/var/log/summit-encrypt.log"
+NOLOGIN = "/run/nologin"
+ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I: this gets copied from paper
+
+
+def log(msg):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg
+    try:
+        with open(LOG, "a") as f: f.write(line + "\n")
+        os.chmod(LOG, 0o600)
+    except OSError:
+        pass
+
+
+def run(*cmd, stdin=None, timeout=None):
+    return subprocess.run(list(cmd), input=stdin, capture_output=True, text=True, timeout=timeout)
+
+
+def fail(msg, code=1):
+    print(msg, file=sys.stderr); log("error: " + msg); sys.exit(code)
+
+
+def state_path(user): return os.path.join(STATE_DIR, user + ".json")
+
+
+def read_state(user):
+    try:
+        with open(state_path(user)) as f: return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(user, st):
+    os.makedirs(STATE_DIR, mode=0o755, exist_ok=True)
+    tmp = state_path(user) + ".new"
+    with open(tmp, "w") as f: json.dump(st, f)
+    os.chmod(tmp, 0o644); os.replace(tmp, state_path(user)); os.sync()
+
+
+def account(user):
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user or ""): fail("Unknown account.", 64)
+    try: pw = pwd.getpwnam(user)
+    except KeyError: fail("Unknown account.", 64)
+    if pw.pw_uid < 1000 or pw.pw_uid >= 60000: fail("Only ordinary accounts can be encrypted.", 64)
+    return pw
+
+
+def pam_ready():
+    """Sign-in must unlock the encrypted home, and a password change must re-wrap its key."""
+    for f in ("common-auth", "common-session", "common-password"):
+        try:
+            if not re.search(r"^[^#]*pam_fscrypt\.so", open(os.path.join("/etc/pam.d", f)).read(), re.M): return False
+        except OSError:
+            return False
+    return True
+
+
+def boot_id():
+    try: return open("/proc/sys/kernel/random/boot_id").read().strip()
+    except OSError: return ""
+
+
+def mount_of(path):
+    r = run("findmnt", "-n", "-o", "TARGET,SOURCE,FSTYPE", "--target", path)
+    parts = r.stdout.split()
+    if r.returncode != 0 or len(parts) < 3: fail(f"Cannot tell which drive {path} is on.")
+    return parts[0], parts[1], parts[2]
+
+
+def is_encrypted(path):
+    r = run("fscrypt", "status", path)
+    return r.returncode == 0 and "is encrypted with fscrypt" in r.stdout
+
+
+def is_unlocked(path):
+    r = run("fscrypt", "status", path)
+    return r.returncode == 0 and re.search(r"^Unlocked:\s+Yes", r.stdout, re.M) is not None
+
+
+def policy_of(path):
+    m = re.search(r"^Policy:\s+([0-9a-f]+)", run("fscrypt", "status", path).stdout, re.M)
+    return m.group(1) if m else ""
+
+
+def protectors_of(path):
+    """{id: description} of the protectors on an encrypted folder."""
+    out = {}
+    for line in run("fscrypt", "status", path).stdout.splitlines():
+        m = re.match(r"^([0-9a-f]{16})\s+\S+\s+(.*)$", line)
+        if m: out[m.group(1)] = m.group(2)
+    return out
+
+
+def tree_size(path):
+    r = run("du", "-sxB1", path)
+    try: return int(r.stdout.split()[0])
+    except (IndexError, ValueError): return 0
+
+
+def user_busy(pw):
+    return run("pgrep", "-u", str(pw.pw_uid)).returncode == 0
+
+
+# ------------------------------------------------------------------ status
+def status(user):
+    pw = account(user); st = read_state(user); home = pw.pw_dir
+    phase = st.get("phase", "")
+    if phase in ("prepared", "copying", "waiting", "swapping"):
+        state = "copying" if phase == "swapping" else phase
+    else:
+        state = "on" if is_encrypted(home) else "off"
+    out = {"user": user, "state": state}
+    if state == "on":
+        # the recovery key belongs to the administrator, so an ordinary account cannot see its label: the record says
+        out["recovery_key"] = bool(st.get("recovery_key") or st.get("recovery")) or any("recovery" in d for d in protectors_of(home).values())
+    if st.get("error"): out["error"] = st["error"]
+    return out
+
+
+# ------------------------------------------------------------------ start
+def start(user):
+    pw = account(user); home = pw.pw_dir
+    password = sys.stdin.readline().rstrip("\n")
+    if not password: fail("The password is needed.", 2)
+    if os.path.islink(home) or not os.path.isdir(home): fail("This account's home folder is not an ordinary folder.")
+    st = read_state(user)
+    if st.get("phase") in ("copying", "waiting"): fail("Encryption is already in progress for this account.")
+    if is_encrypted(home): fail("This home folder is already encrypted.")
+    if not pam_ready():
+        run("pam-auth-update", "--enable", "fscrypt")
+        if not pam_ready():
+            fail("Signing in cannot unlock encrypted folders on this computer yet (the fscrypt sign-in module is missing). "
+                 "Install the latest Summit update and try again.")
+    if os.path.ismount(home): fail("This home folder is a separate drive and cannot be encrypted here.")
+    mnt, dev, fstype = mount_of(home)
+    if fstype != "ext4": fail(f"Home folders on this kind of drive ({fstype}) cannot be encrypted yet.")
+    free = shutil.disk_usage(home).free; need = tree_size(home) + (1 << 30)
+    if free < need:
+        fail(f"Not enough free space: encrypting needs room for a second copy for a short while "
+             f"({need >> 30} GB needed, {free >> 30} GB free).")
+    if st.get("phase") == "prepared": cancel(user, quiet=True)          # a fresh start replaces an abandoned one
+
+    # the drive must allow encrypted folders (a one-time switch that changes nothing already on it)
+    feats = run("tune2fs", "-l", dev).stdout
+    if not re.search(r"^Filesystem features:.*\bencrypt\b", feats, re.M):
+        r = run("tune2fs", "-O", "encrypt", dev)
+        if r.returncode != 0: fail("This drive could not be prepared for encryption: " + r.stderr.strip()[-200:])
+        log(f"enabled the encrypt feature on {dev}")
+    if not os.path.exists("/etc/fscrypt.conf"):
+        r = run("fscrypt", "setup", "--quiet", "--force", timeout=300)
+        if r.returncode != 0: fail("Encryption could not be set up: " + r.stderr.strip()[-200:])
+    if not os.path.isdir(os.path.join(mnt, ".fscrypt")):
+        r = run("fscrypt", "setup", mnt, "--quiet", "--force", timeout=300)
+        if r.returncode != 0: fail("Encryption could not be set up on this drive: " + r.stderr.strip()[-200:])
+
+    new = os.path.join(os.path.dirname(home), f".summit-encrypting-{user}")
+    if os.path.lexists(new): fail("A leftover from an earlier attempt is in the way. Run: sudo summit-encrypt-home cancel " + user)
+    os.mkdir(new, 0o700); os.chown(new, pw.pw_uid, pw.pw_gid)
+    r = run("fscrypt", "encrypt", new, "--source=pam_passphrase", f"--user={user}", "--quiet", stdin=password, timeout=300)
+    if r.returncode != 0 or not is_encrypted(new):
+        os.rmdir(new)
+        msg = (r.stderr or r.stdout).strip()
+        if "incorrect" in msg.lower(): fail("That password is not right.", 2)
+        fail("The encrypted folder could not be created: " + msg[-300:])
+    policy = policy_of(new); prots = protectors_of(new)
+    login = next((i for i, d in prots.items() if "login" in d), "")
+    if not policy or not login:
+        shutil.rmtree(new, ignore_errors=True); fail("The encrypted folder was created but could not be read back.")
+
+    # recovery key: a second way in, for the day the password is forgotten or reset by someone else
+    key = "-".join("".join(secrets.choice(ALPHABET) for _ in range(4)) for _ in range(6))
+    name = f"recovery-{user}"
+    for i, d in protectors_all(mnt).items():                             # an old one from an abandoned attempt
+        if f'"{name}"' in d: run("fscrypt", "metadata", "destroy", f"--protector={mnt}:{i}", "--force", "--quiet")
+    r = run("fscrypt", "metadata", "create", "protector", mnt, "--source=custom_passphrase", f"--name={name}", "--quiet", stdin=key, timeout=300)
+    rec = next((i for i, d in protectors_all(mnt).items() if f'"{name}"' in d), "")
+    if r.returncode != 0 or not rec:
+        discard(new, mnt, policy, [login]); fail("The recovery key could not be created: " + r.stderr.strip()[-200:])
+    r = run("fscrypt", "metadata", "add-protector-to-policy", f"--protector={mnt}:{rec}", f"--policy={mnt}:{policy}",
+            f"--unlock-with={mnt}:{login}", "--quiet", stdin=key + "\n" + password + "\n", timeout=300)
+    if r.returncode != 0 or rec not in protectors_of(new):
+        discard(new, mnt, policy, [login, rec]); fail("The recovery key could not be attached: " + r.stderr.strip()[-200:])
+
+    os.makedirs(RUN_DIR, mode=0o700, exist_ok=True); os.chmod(RUN_DIR, 0o700)
+    kf = os.path.join(RUN_DIR, user + ".key")
+    fd = os.open(kf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f: f.write(key)
+    write_state(user, {"phase": "prepared", "home": home, "new": new, "mnt": mnt, "policy": policy, "login": login,
+                       "recovery": rec, "started": time.time()})
+    log(f"{user}: prepared (policy {policy})")
+    print(json.dumps({"recovery_key": key}))
+
+
+def protectors_all(mnt):
+    out = {}; on = False
+    for line in run("fscrypt", "status", mnt).stdout.splitlines():
+        if line.startswith("PROTECTOR"): on = True; continue
+        if line.startswith("POLICY"): break
+        m = re.match(r"^([0-9a-f]{16})\s+\S+\s+(.*)$", line) if on else None
+        if m: out[m.group(1)] = m.group(2)
+    return out
+
+
+def discard(new, mnt, policy, protectors):
+    """Remove an encrypted folder that never became anyone's home, and its keys."""
+    if new and os.path.isdir(new) and os.path.basename(new).startswith(".summit-encrypting-"):
+        shutil.rmtree(new, ignore_errors=True)
+    if policy: run("fscrypt", "metadata", "destroy", f"--policy={mnt}:{policy}", "--force", "--quiet")
+    for p in protectors:
+        if p: run("fscrypt", "metadata", "destroy", f"--protector={mnt}:{p}", "--force", "--quiet")
+
+
+def cancel(user, quiet=False):
+    account(user); st = read_state(user)
+    if st.get("phase") != "prepared":
+        if quiet: return
+        fail("There is nothing to cancel for this account.")
+    discard(st.get("new"), st.get("mnt", "/"), st.get("policy"), [st.get("login"), st.get("recovery")])
+    for p in (os.path.join(RUN_DIR, user + ".key"), state_path(user)):
+        try: os.remove(p)
+        except OSError: pass
+    log(f"{user}: cancelled before anything was moved")
+
+
+# ------------------------------------------------------------------ finish
+def finish(user):
+    """Hand the long part to a system job that survives the person being signed out."""
+    account(user); st = read_state(user)
+    if st.get("phase") != "prepared": fail("Start encryption first.")
+    if not os.path.isfile(os.path.join(RUN_DIR, user + ".key")) and not is_unlocked(st["new"]):
+        fail("The computer was restarted since the recovery key was shown. Please start again.")
+    unit = f"summit-encrypt-{user}"
+    run("systemctl", "reset-failed", unit + ".service")
+    r = run("systemd-run", "--unit", unit, "--collect", "--no-block", "--property=KillMode=process",
+            os.path.abspath(__file__), "phase2", user)
+    if r.returncode != 0: fail("The encryption job could not be started: " + r.stderr.strip()[-200:])
+
+
+def block_logins(on):
+    try:
+        if on:
+            with open(NOLOGIN, "w") as f:
+                f.write("Summit is encrypting a home folder. You can sign in again in a few minutes.\n")
+        elif os.path.exists(NOLOGIN) and "Summit is encrypting" in open(NOLOGIN).read():
+            os.remove(NOLOGIN)
+    except OSError:
+        pass
+
+
+def phase2(user):
+    pw = account(user); st = read_state(user)
+    if st.get("phase") != "prepared": fail("Nothing is prepared for this account.")
+    home, new, mnt = st["home"], st["new"], st["mnt"]
+    st["phase"] = "copying"; write_state(user, st); log(f"{user}: signing out and copying")
+    block_logins(True)
+    try:
+        time.sleep(3)                                        # let Settings show its last message
+        run("loginctl", "terminate-user", user)
+        for _ in range(40):
+            if not user_busy(pw): break
+            time.sleep(1)
+        if user_busy(pw):
+            run("pkill", "-KILL", "-u", str(pw.pw_uid)); time.sleep(2)
+        if not is_unlocked(new):
+            key = open(os.path.join(RUN_DIR, user + ".key")).read()
+            r = run("fscrypt", "unlock", new, f"--unlock-with={mnt}:{st['recovery']}", f"--user={user}", "--quiet", stdin=key, timeout=300)
+            if r.returncode != 0 or not is_unlocked(new): raise RuntimeError("the encrypted folder could not be unlocked: " + r.stderr.strip()[-200:])
+        # copy everything, exactly: permissions, owners, times, links, extended attributes
+        r = run("rsync", "-aHAX", "--numeric-ids", "--delete", home + "/", new + "/")
+        if r.returncode not in (0, 24): raise RuntimeError("copying failed: " + r.stderr.strip()[-300:])
+        # check: a second pass that compares every file's contents must find nothing left to copy
+        r = run("rsync", "-aHAXcn", "--numeric-ids", "--delete", "--itemize-changes", home + "/", new + "/")
+        left = [l for l in r.stdout.splitlines() if l.strip() and not l.startswith(".d")]
+        if r.returncode != 0 or left: raise RuntimeError(f"the copy did not match the original ({len(left)} differences)")
+        os.sync()
+        old = os.path.join(os.path.dirname(home), f".{user}-before-encryption")
+        if os.path.lexists(old): raise RuntimeError(f"{old} is in the way")
+        st.update(phase="swapping", old=old); write_state(user, st)
+        os.rename(home, old); os.rename(new, home)
+        os.chmod(home, 0o700); os.chown(home, pw.pw_uid, pw.pw_gid)
+        st.update(phase="waiting", swapped=time.time(), boot=boot_id()); write_state(user, st); os.sync()
+        # lock it again: the first sign-in must open it by itself, which proves that signing in works before
+        # the original is erased (if locking is refused, that proof waits for a sign-in after a restart)
+        r = run("fscrypt", "lock", home, "--all-users", timeout=120)
+        st["locked"] = r.returncode == 0 and not is_unlocked(home); write_state(user, st)
+        try: after_swap(user)
+        except Exception as e: log(f"{user}: after the switch: {e}")
+        log(f"{user}: home folder is now the encrypted copy ({'locked until sign-in' if st['locked'] else 'not locked: waiting for a restart'}); "
+            f"the original is kept at {old} until a successful sign-in")
+    except Exception as e:
+        st = read_state(user)
+        if st.get("phase") == "swapping":
+            recover_swap(user, st)
+        elif st.get("phase") == "waiting":                   # the switch happened: keep everything, the watcher carries on
+            log(f"{user}: after the switch: {e}")
+        else:                                                # nothing has replaced the home folder: clean up
+            discard(new, mnt, st.get("policy"), [st.get("login"), st.get("recovery")])
+            write_state(user, {"phase": "", "error": f"Encryption did not finish and nothing was changed: {e}", "failed": time.time()})
+            log(f"{user}: failed, home folder left as it was: {e}")
+        block_logins(False)
+        return 1
+    finally:
+        try: os.remove(os.path.join(RUN_DIR, user + ".key"))
+        except OSError: pass
+    block_logins(False)
+    return watch()
+
+
+def after_swap(user):
+    """Things that would undo the point of encryption if left as they were."""
+    # a swap file on the drive can hold pieces of open documents and keys in plain form. Summit has
+    # compressed in-memory swap, so the on-drive one goes (only when the in-memory one is really active)
+    try:
+        swaps = open("/proc/swaps").read()
+        if "/swapfile" in swaps and "zram" in swaps:
+            run("swapoff", "/swapfile")
+            lines = open("/etc/fstab").read().splitlines()
+            keep = [l for l in lines if not re.match(r"^\s*/swapfile\s", l)]
+            if keep != lines:
+                with open("/etc/fstab.summit-new", "w") as f: f.write("\n".join(keep) + "\n")
+                os.replace("/etc/fstab.summit-new", "/etc/fstab")
+            if "/swapfile" not in open("/proc/swaps").read(): os.remove("/swapfile")
+            log("removed the on-drive swap file (in-memory swap stays)")
+    except OSError:
+        pass
+    # signing in without a password cannot unlock an encrypted home
+    for conf in ["/etc/lightdm/lightdm.conf"] + [os.path.join("/etc/lightdm/lightdm.conf.d", f) for f in
+                                                   (os.listdir("/etc/lightdm/lightdm.conf.d") if os.path.isdir("/etc/lightdm/lightdm.conf.d") else [])]:
+        try:
+            text = open(conf, errors="surrogateescape").read()
+            new = re.sub(rf"^(autologin-user\s*=\s*{re.escape(user)}\s*)$", r"#\1", text, flags=re.M)
+            if new != text:
+                open(conf, "w", errors="surrogateescape").write(new); log(f"switched off automatic sign-in for {user}")
+        except (OSError, ValueError):
+            pass
+
+
+def recover_swap(user, st):
+    """Power was lost between the two renames: make the home folder exist again."""
+    home, new, old = st.get("home"), st.get("new"), st.get("old")
+    if home and old and not os.path.lexists(home) and os.path.isdir(old):
+        os.rename(old, home); log(f"{user}: put the original home folder back after an interrupted switch")
+        discard(new, st.get("mnt", "/"), st.get("policy"), [st.get("login"), st.get("recovery")])
+        write_state(user, {"phase": "", "error": "Encryption was interrupted and nothing was changed.", "failed": time.time()})
+    elif home and os.path.isdir(home) and old and os.path.isdir(old) and is_encrypted(home):
+        st.update(phase="waiting", swapped=st.get("swapped") or time.time(), boot=st.get("boot", "")); write_state(user, st)
+    elif home and os.path.isdir(home) and not is_encrypted(home) and not (old and os.path.lexists(old)):
+        # stopped before the first rename (power cut, or the home folder could not be moved): it is untouched
+        discard(new, st.get("mnt", "/"), st.get("policy"), [st.get("login"), st.get("recovery")])
+        write_state(user, {"phase": "", "error": "Encryption was interrupted and nothing was changed.", "failed": time.time()})
+        log(f"{user}: interrupted before the switch; home folder untouched")
+
+
+def undo(user):
+    pw = account(user); st = read_state(user)
+    if st.get("phase") != "waiting" or not os.path.isdir(st.get("old", "")): fail("There is no kept original to go back to.")
+    if user_busy(pw): fail("Sign that account out first.")
+    home, old = st["home"], st["old"]
+    aside = os.path.join(os.path.dirname(home), f".{user}-encrypted-undone")
+    os.rename(home, aside); os.rename(old, home)
+    shutil.rmtree(aside, ignore_errors=True)
+    discard(None, st.get("mnt", "/"), st.get("policy"), [st.get("login"), st.get("recovery")])
+    try: os.remove(state_path(user))
+    except OSError: pass
+    log(f"{user}: went back to the original, unencrypted home folder")
+
+
+# ------------------------------------------------------------------ after the first sign-in
+def signed_in(user):
+    r = run("loginctl", "show-user", user, "-p", "State", "--value")
+    return r.returncode == 0 and r.stdout.strip() == "active"
+
+
+def proven(user, st):
+    """The person is signed in and their home was unlocked by signing in, not by this tool."""
+    home = st["home"]
+    if not (signed_in(user) and is_encrypted(home) and is_unlocked(home) and os.path.isdir(os.path.join(home, ".config"))):
+        return False
+    return bool(st.get("locked")) or bool(st.get("boot") and st.get("boot") != boot_id())
+
+
+def overwrite(tree):
+    zeros = bytes(1 << 20)
+    for d, _dirs, files in os.walk(tree):
+        for n in files:
+            p = os.path.join(d, n)
+            try:
+                if os.path.islink(p) or not os.path.isfile(p): continue
+                size = os.path.getsize(p)
+                with open(p, "r+b", buffering=0) as f:
+                    left = size
+                    while left > 0:
+                        left -= f.write(zeros[:min(left, len(zeros))])
+                    os.fsync(f.fileno())
+            except OSError:
+                pass
+
+
+def erase_original(user, st):
+    old = st.get("old", "")
+    if os.path.isdir(old) and os.path.basename(old) == f".{user}-before-encryption":
+        overwrite(old)
+        shutil.rmtree(old, ignore_errors=True)
+        run("fstrim", st.get("mnt", "/"))          # tell an SSD the erased space can really be cleared
+    st = {"phase": "", "done": time.time(), "recovery_key": bool(st.get("recovery"))}
+    write_state(user, st)
+    log(f"{user}: signed in to the encrypted home folder; the unencrypted original has been erased")
+
+
+def pending():
+    out = []
+    if os.path.isdir(STATE_DIR):
+        for f in sorted(os.listdir(STATE_DIR)):
+            if f.endswith(".json"):
+                user = f[:-5]; st = read_state(user)
+                if st.get("phase"): out.append((user, st))
+    return out
+
+
+def recover():
+    """At start-up, before anyone can sign in: finish or undo anything a power cut interrupted."""
+    for user, st in pending():
+        try: pwd.getpwnam(user)
+        except KeyError: continue
+        if st["phase"] == "swapping": recover_swap(user, st)
+        elif st["phase"] == "copying":                       # interrupted before the switch: the home folder was never touched
+            discard(st.get("new"), st.get("mnt", "/"), st.get("policy"), [st.get("login"), st.get("recovery")])
+            write_state(user, {"phase": "", "error": "Encryption was interrupted and nothing was changed.", "failed": time.time()})
+            log(f"{user}: interrupted while copying; removed the partial copy, home folder untouched")
+        elif st["phase"] == "prepared" and not is_unlocked(st.get("new", "")) and not os.path.isfile(os.path.join(RUN_DIR, user + ".key")):
+            cancel(user, quiet=True)                         # restarted between the two steps: start over
+    return 0
+
+
+def watch():
+    """Wait for people with a kept original to sign in successfully, then erase the original."""
+    import fcntl
+    os.makedirs(RUN_DIR, mode=0o700, exist_ok=True)
+    lock = open(os.path.join(RUN_DIR, "watch.lock"), "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: return 0                                 # another watcher is already on it
+    recover()
+    while True:
+        waiting = [(u, s) for u, s in pending() if s.get("phase") == "waiting"]
+        if not waiting: return 0
+        for user, st in waiting:
+            if proven(user, st):
+                time.sleep(20)                               # the desktop is up and reading its files
+                if proven(user, read_state(user)): erase_original(user, read_state(user))
+        time.sleep(5)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    user = argv[2] if len(argv) > 2 else ""
+    if cmd == "status":
+        print(json.dumps(status(user or pwd.getpwuid(os.getuid()).pw_name))); return 0
+    if os.geteuid() != 0: fail("This needs the administrator.", 1)
+    if cmd == "start": start(user); return 0
+    if cmd == "finish": finish(user); return 0
+    if cmd == "phase2": return phase2(user)
+    if cmd == "cancel": cancel(user); return 0
+    if cmd == "undo": undo(user); return 0
+    if cmd == "watch": return watch()
+    if cmd == "recover": return recover()
+    print(__doc__); return 64
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Lets the person sitting at this computer open or close the firewall for the three Sharing features that
+# run inside their own session, without a password prompt each time (see org.summitos.firewall.policy).
+# It can do nothing else: only these names, only the fixed ports summit-firewall lists for them, and only
+# for devices on the same network.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ -n "${PKEXEC_UID:-}" ] || { echo "run through pkexec" >&2; exit 1; }
+case "${2:-}" in screen|airplay|drop|speakers) ;; *) echo "unknown service" >&2; exit 64 ;; esac
+D=/run/summit-firewall/session
+case "${1:-}" in
+  open)  mkdir -p "$D"; : > "$D/$2" ;;
+  close) rm -f "$D/$2" ;;
+  *) echo "usage: open|close <service>" >&2; exit 64 ;;
+esac
+exec /usr/local/sbin/summit-firewall apply

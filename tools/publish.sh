@@ -26,6 +26,9 @@ for f in $(find overlay -name "*.py" -o -path "*/bin/summit-*" -o -path "*/sbin/
   head -1 "$f" | grep -qE "/(ba)?sh" && bash -n "$f"
 done
 V=$(python3 -c 'import json;print(json.load(open("update.json"))["version"])')
+# sign the update: computers refuse anything whose files do not match this signed list (see tools/sign.py)
+find . -name __pycache__ -not -path "./.git/*" -exec rm -rf {} + 2>/dev/null || true
+python3 tools/sign.py "${SUMMIT_SIGN_KEY:-$HOME/.summit-sign-key.pem}"
 git add -A
 TRAILER="${SUMMIT_COMMIT_TRAILER_FILE:-$HOME/.summit-commit-trailer}"       # optional extra lines for the commit message
 if [ -f "$TRAILER" ]; then git commit -q -m "Summit OS $V: $1" -m "$(cat "$TRAILER")"; else git commit -q -m "Summit OS $V: $1"; fi

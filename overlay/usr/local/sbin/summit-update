@@ -17,7 +17,7 @@ Updates are published to a GitHub repository. Each commit holds:
   summit-update auto              used by the timer: checks only when it's due
   summit-update log               show recent activity
 """
-import fcntl, hashlib, io, json, os, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request, urllib.error
+import base64, fcntl, glob, hashlib, io, json, os, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request, urllib.error
 
 CONF = "/etc/summit/update.json"
 STATE_DIR = "/var/lib/summit-update"
@@ -36,6 +36,15 @@ NEVER_OVERWRITE = {"etc/summit/update.json"}     # this computer's own update se
 LIVE_ONLY = ("etc/calamares/", "etc/live/", "etc/lightdm/lightdm.conf.d/90-summit-live.conf", "etc/xdg/autostart/summit-live-setup.desktop",
              "usr/share/applications/summit-install.desktop", "usr/local/bin/summit-install", "usr/local/bin/summit-live-setup")
 KEEP_BACKUPS = 5
+# never taken back by a roll-back or a failed update: drivers for a kernel that may already be running, and
+# the update checker and its keys (going back must never switch signature checking off)
+KEEP_ON_UNDO = ("usr/lib/modules/", "etc/summit/update-keys/", "usr/local/sbin/summit-update")
+TRUST = f"{STATE_DIR}/trust.json"           # newest signed update ever installed (roll-backs do not lower it)
+
+def kernel_tidy():
+    """Never leave a kernel the computer could start without Summit's drivers (see summit-kernel)."""
+    if os.path.exists("/usr/local/sbin/summit-kernel"):
+        subprocess.run(["/usr/local/sbin/summit-kernel", "tidy"], capture_output=True, timeout=1800)
 DEFAULTS = {"repo": "", "branch": "main", "auto_install": False, "live": False, "interval_minutes": 360,
             # servers (only changed for testing against a local copy of GitHub)
             "api": "https://api.github.com", "raw": "https://raw.githubusercontent.com", "codeload": "https://codeload.github.com"}
@@ -159,6 +168,99 @@ def download(c, sha, work):
     if not tops: raise RuntimeError("Downloaded update has no update.json")
     return os.path.join(work, tops[0])
 
+# ---------------------------------------------------------------- signature
+# An update is installed as the administrator, so it must prove it comes from Summit's publisher and not from
+# someone who got into the download site or sits between this computer and it. The publisher signs a list
+# (SIGNED) of every file in the update with a private key that is kept off the site; this computer holds the
+# matching public key(s) and refuses anything that does not check out, before a single file is touched.
+KEYS_DIR = "/etc/summit/update-keys"
+SIGNED_ROOTS = ("overlay", "hooks"); SIGNED_SINGLE = ("update.json", "removed.txt")
+
+def tree_entry(path):
+    """What the signature records for one file: its contents and its kind (link, program, plain file)."""
+    if os.path.islink(path):
+        return hashlib.sha256(os.readlink(path).encode()).hexdigest(), "l"
+    if not os.path.isfile(path):
+        raise RuntimeError(f"This update contains something that is not a file ({os.path.basename(path)}), so it was not installed.")
+    return sha256(path), ("x" if os.stat(path).st_mode & 0o100 else "-")
+
+def tree_listing(root):
+    out = []
+    for top in SIGNED_ROOTS:
+        for d, dirs, files in os.walk(os.path.join(root, top)):
+            for n in files + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
+                out.append(os.path.relpath(os.path.join(d, n), root))
+    out += [f for f in SIGNED_SINGLE if os.path.lexists(os.path.join(root, f))]
+    return sorted(out)
+
+def trusted_keys():
+    return sorted(glob.glob(os.path.join(KEYS_DIR, "*.pem")))
+
+def verify_update(root, c):
+    """Raises unless the downloaded update is signed by a trusted key, is for this computer's update channel,
+    is not older than the newest signed update already installed, and matches its signed list exactly
+    (every file, its contents and its kind). Returns (verified, build, signed_time).
+    With no keys on this computer (systems older than signed updates) it returns (False, 0, 0)."""
+    keys = trusted_keys()
+    if not keys:
+        log("no update keys on this computer: signature not checked"); return False, 0, 0
+    listf, sigf = os.path.join(root, "SIGNED"), os.path.join(root, "SIGNED.sig")
+    if not (os.path.isfile(listf) and os.path.isfile(sigf)) or os.path.islink(listf) or os.path.islink(sigf):
+        raise RuntimeError("This update is not signed, so it was not installed.")
+    try: raw = base64.b64decode(open(sigf).read().strip(), validate=True)
+    except Exception: raise RuntimeError("This update's signature is unreadable, so it was not installed.")
+    text = open(listf, "rb").read()                  # read once: what is checked is what is used
+    ok = False
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(root)) as tmp:
+        lf, sf = os.path.join(tmp, "SIGNED"), os.path.join(tmp, "SIGNED.sig")
+        open(lf, "wb").write(text); open(sf, "wb").write(raw)
+        for key in keys:
+            r = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", key, "-rawin", "-in", lf, "-sigfile", sf],
+                               capture_output=True, text=True)
+            if r.returncode == 0: ok = True; break
+    if not ok: raise RuntimeError("This update's signature does not match Summit's key, so it was not installed.")
+    damaged = RuntimeError("This update's signed list is damaged, so it was not installed.")
+    try: lines = text.decode("utf-8").split("\n")
+    except UnicodeDecodeError: raise damaged
+    if len(lines) < 5 or lines[0] != "summit-update-manifest 2": raise RuntimeError("This update's signed list is in an unknown format, so it was not installed.")
+    head = {}
+    for line in lines[1:4]:
+        k, _, v = line.partition(" ")
+        head[k] = v
+    try: build, when, branch = int(head["build"]), int(head["signed"]), head["branch"]
+    except (KeyError, ValueError): raise damaged
+    if branch != c.get("branch"):
+        raise RuntimeError(f"This update was made for another update channel ({branch}), so it was not installed.")
+    want = {}
+    for line in lines[4:]:
+        if not line: continue
+        parts = line.split(" ", 2)
+        if len(parts) != 3 or len(parts[0]) != 64 or parts[1] not in ("l", "x", "-") or not parts[2].startswith(" "): raise damaged
+        rel = parts[2][1:]
+        if rel in want: raise damaged
+        want[rel] = (parts[0], parts[1])
+    have = tree_listing(root)
+    extra = [r for r in have if r not in want]; missing = [r for r in want if r not in set(have)]
+    if extra or missing:
+        raise RuntimeError(f"This update does not match its signed list ({(extra or missing)[0]}), so it was not installed.")
+    for rel in have:
+        if tree_entry(os.path.join(root, rel)) != want[rel]:
+            raise RuntimeError(f"This update does not match its signed list ({rel}), so it was not installed.")
+    try: meta_build = int(json.load(open(os.path.join(root, "update.json")))["build"])
+    except Exception: raise RuntimeError("This update has no readable version, so it was not installed.")
+    if meta_build != build: raise RuntimeError("This update's version does not match its signature, so it was not installed.")
+    # an old, genuinely signed update must not be replayed to undo newer fixes
+    t = read_json(TRUST, {}) or {}
+    if build < int(t.get("build", 0)) or (build == int(t.get("build", 0)) and when < int(t.get("signed", 0))):
+        raise RuntimeError("This update is older than one already installed, so it was not installed.")
+    log(f"signature good ({os.path.basename(key)}), {len(have)} files match the signed list")
+    return True, build, when
+
+def record_trust(build, when):
+    t = read_json(TRUST, {}) or {}
+    if (build, when) > (int(t.get("build", 0)), int(t.get("signed", 0))):
+        write_json(TRUST, {"build": build, "signed": when})
+
 def files_in(overlay):
     out = []
     for root, dirs, files in os.walk(overlay):
@@ -220,7 +322,7 @@ def live_session():
     except OSError: return False
 
 def set_os_version(version):
-    for path, key, fmt in (("/etc/os-release", "PRETTY_NAME=", 'PRETTY_NAME="Summit OS {} (Ubuntu 24.04 base)"'),
+    for path, key, fmt in (("/etc/os-release", "PRETTY_NAME=", 'PRETTY_NAME="Summit OS {}"'),
                            ("/etc/lsb-release", "DISTRIB_DESCRIPTION=", 'DISTRIB_DESCRIPTION="Summit OS {}"')):
         try:
             real = os.path.realpath(path)
@@ -241,6 +343,11 @@ def install(c, sha, meta):
     changed = []
     try:
         root = download(c, sha, work)
+        verified, v_build, v_when = verify_update(root, c)
+        if verified:                               # from here on, only what the signature covers is believed
+            meta = json.load(open(os.path.join(root, "update.json")))
+            label = f"{meta['version']} (build {meta['build']})"
+            backup["to"].update(version=meta["version"], build=int(meta["build"]))
         apt_cfg = meta.get("apt", {})
         apt(apt_cfg.get("install", []), apt_cfg.get("remove", []))
         overlay = os.path.join(root, "overlay")
@@ -289,8 +396,9 @@ def install(c, sha, meta):
         reboot = meta.get("restart") == "reboot" or needs_reboot(changed)
         new = {"version": meta["version"], "build": int(meta["build"]), "sha": sha or "", "installed_at": time.time(),
                "notes": meta.get("notes", []), "restart": "reboot" if reboot else meta.get("restart", "session"),
-               "changed": len(changed), "changed_files": changed[:2000], "backup": bdir}
+               "changed": len(changed), "changed_files": changed[:2000], "backup": bdir, "signed": verified}
         write_json(STATE, new)
+        if verified: record_trust(v_build, v_when)
         if os.path.exists(AVAIL): os.remove(AVAIL)
         notify_sessions()
         set_status(state="installed", message=f"Installed {meta['version']}", updated=time.time(), error="")
@@ -301,6 +409,8 @@ def install(c, sha, meta):
         log(f"install failed: {e}; restoring the previous files")
         restore(bdir, changed_only=True)
         shutil.rmtree(bdir, ignore_errors=True)       # a failed attempt is not something to roll back to
+        try: kernel_tidy()
+        except Exception: pass
         # don't retry this exact update automatically; a newer one (or Check Now / Install Now) will try again
         set_status(state="error", message="The update couldn't be installed; nothing was changed.", error=str(e),
                    failed_sha=sha or "", failed_build=meta["build"], updated=time.time())
@@ -312,9 +422,11 @@ def restore(bdir, changed_only=False):
     b = read_json(os.path.join(bdir, "backup.json"))
     if not b: return False
     for rel in b.get("added", []):
+        if rel.startswith(KEEP_ON_UNDO): continue
         p = "/" + rel
         if os.path.lexists(p): os.remove(p)
     for rel in b.get("replaced", []) + b.get("deleted", []):
+        if rel.startswith(KEEP_ON_UNDO): continue
         src, dst = os.path.join(bdir, "files", rel), "/" + rel
         if not os.path.lexists(src): continue
         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -347,6 +459,8 @@ def rollback():
     set_os_version(prev.get("version", "1.21"))
     write_json(STATE, prev)
     shutil.rmtree(bdir, ignore_errors=True)
+    try: kernel_tidy()
+    except Exception: pass
     notify_sessions()
     # live testing would just reinstall the same commit, so pause it until something newer is published
     c = conf()
@@ -390,7 +504,8 @@ def main(argv):
             try: print("".join(open(LOG).readlines()[-40:]), end="")
             except OSError: print("No activity yet.")
             return 0
-        print(json.dumps({"installed": state(), "settings": conf(), "status": read_json(STATUS), "available": read_json(AVAIL)}, indent=2, ensure_ascii=False))
+        print(json.dumps({"installed": state(), "settings": conf(), "status": read_json(STATUS), "available": read_json(AVAIL),
+                          "signed_updates": bool(trusted_keys())}, indent=2, ensure_ascii=False))
         return 0
     if os.geteuid() != 0:
         print("Run with sudo, or use Settings → Software Update.", file=sys.stderr); return 1
@@ -399,6 +514,17 @@ def main(argv):
     try: fcntl.flock(lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError: print("Another update is already running.", file=sys.stderr); return 3
     c = conf()
+    if cmd == "trust-key":
+        # recovery, by hand, at this computer: accept updates signed with another key (for example after the
+        # publisher's key was lost). Needs the administrator; an update itself can never run this.
+        src = argv[2] if len(argv) > 2 else ""
+        r = subprocess.run(["openssl", "pkey", "-pubin", "-in", src, "-noout", "-text"], capture_output=True, text=True)
+        if not os.path.isfile(src) or r.returncode != 0 or "ED25519" not in r.stdout.upper():
+            print("That file is not an Ed25519 public key (PEM).", file=sys.stderr); return 1
+        os.makedirs(KEYS_DIR, exist_ok=True)
+        dst = os.path.join(KEYS_DIR, "added-" + hashlib.sha256(open(src, "rb").read()).hexdigest()[:12] + ".pem")
+        shutil.copyfile(src, dst); os.chmod(dst, 0o644)
+        log(f"update key added by hand: {dst}"); print(f"Trusted: {dst}"); return 0
     if cmd == "set":
         for kv in argv[2:]:
             k, _, v = kv.partition("=")

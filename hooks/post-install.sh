@@ -47,6 +47,34 @@ udevadm trigger --action=change --subsystem-match=input >/dev/null 2>&1 || true
 # momentum scrolling sends its glide through a virtual scroll device (see 72-summit-uinput.rules)
 modprobe uinput >/dev/null 2>&1 || true
 udevadm trigger --action=change --sysname-match=uinput >/dev/null 2>&1 || true
+# Summit icon themes (2.0.4: light menu bar uses dark status icons, so the network icon is visible)
+python3 /usr/local/lib/summitos/make-icon-themes >/dev/null 2>&1 || true
+for t in /usr/share/icons/Summit-*; do [ -f "$t/index.theme" ] && gtk-update-icon-cache -q -f "$t" >/dev/null 2>&1; done
+# ---------------------------------------------------------------- 2.0.4: security
+systemctl daemon-reload >/dev/null 2>&1 || true
+# kernel and network hardening (/etc/sysctl.d/91-*, 92-*), and the faster connection handling it names
+modprobe tcp_bbr >/dev/null 2>&1 || true
+sysctl -q --system >/dev/null 2>&1 || true
+# the firewall: on at every start-up from now on, and right away
+systemctl enable summit-firewall.service >/dev/null 2>&1 || true
+systemctl restart summit-firewall.service >/dev/null 2>&1 || true
+# home folder encryption finishes its work at start-up if the power was cut in the middle
+systemctl enable summit-encrypt-recover.service summit-encrypt-watch.service >/dev/null 2>&1 || true
+# File Sharing set up before 2.0.4: answer only devices on the same network, and only signed connections
+if [ -f /etc/samba/smb.conf ] && grep -q '^   map to guest = never' /etc/samba/smb.conf && ! grep -q '^   hosts allow' /etc/samba/smb.conf; then
+  sed -i 's|^   map to guest = never$|   map to guest = never\n   hosts allow = 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fe80::/10 fc00::/7\n   hosts deny = ALL\n   server signing = mandatory|' /etc/samba/smb.conf
+  systemctl try-reload-or-restart smbd >/dev/null 2>&1 || true
+fi
+# Remote Login limits (/etc/ssh/sshd_config.d/50-summit.conf), if it is switched on
+systemctl try-reload-or-restart ssh >/dev/null 2>&1 || true
+# nobody signs in as the all-powerful "root" account directly; administrators use their own password
+passwd -S root 2>/dev/null | awk '{print $2}' | grep -q '^P$' && passwd -l root >/dev/null 2>&1
+# Debian's daily security fixes (/etc/apt/apt.conf.d/20summit-auto-upgrades)
+systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
+# program confinement: load the AppArmor profiles that came with the system's programs
+systemctl enable apparmor.service >/dev/null 2>&1 && systemctl start apparmor.service >/dev/null 2>&1 || true
+# kernels: fetch the newer kernel this update brings drivers for, and keep kernels and drivers together
+[ "${SUMMIT_LIVE:-0}" = 1 ] || /usr/local/sbin/summit-kernel install >/dev/null 2>&1 || true
 # make sure the drive starts on a Mac through the generic "EFI Boot" path (fixes 1.0–1.21 installs)
 [ "${SUMMIT_LIVE:-0}" = 1 ] || /usr/local/sbin/summit-efi-sync || true
 exit 0

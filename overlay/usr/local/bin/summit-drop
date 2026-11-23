@@ -263,6 +263,13 @@ def start_server(state):
     return srv
 
 
+def firewall(verb):
+    helper = "/usr/local/libexec/summit-firewall-helper"
+    if os.path.exists(helper):
+        try: subprocess.run(["pkexec", helper, verb, "drop"], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError): pass
+
+
 def qr_png(text, path):
     try:
         return subprocess.run(["qrencode", "-o", path, "-s", "8", "-m", "2", "-l", "M", text], capture_output=True, timeout=10).returncode == 0
@@ -285,6 +292,7 @@ def gui(files):
         d = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.OK, text="Summit Drop couldn't start")
         d.format_secondary_text(str(e)); d.run(); return 1
     port = srv.server_address[1]; ip = lan_ip()
+    firewall("open")                 # devices on the same network may reach Summit Drop while this window is open
     url = f"http://{ip}:{port}"; nice = f"{state.host}.local:{port}"
     publish = None
     try:
@@ -401,7 +409,7 @@ def gui(files):
         state.withdraw(f); add_offer(f)
 
     def quit_(*_):
-        srv.shutdown()
+        srv.shutdown(); firewall("close")
         if publish: publish.terminate()
         Gtk.main_quit()
     win.connect("destroy", quit_); win.show_all(); Gtk.main()

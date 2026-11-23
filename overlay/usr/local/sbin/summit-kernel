@@ -1,0 +1,130 @@
+#!/bin/sh
+# Summit OS kernel manager.
+#
+# Summit ships its Wi-Fi (Broadcom "wl") and Magic Mouse drivers ready-built for exact kernels, and the
+# system has no compiler to rebuild them. So a kernel is only ever used together with Summit's drivers for it:
+#   - Debian names every new kernel differently, and Debian's automatic updates no longer bring new ones
+#     (the "always the latest kernel" package is removed). Kernel security fixes come with Summit updates.
+#   - A Summit update brings a newer kernel by shipping the drivers for it and describing it in
+#     /usr/local/lib/summitos/kernel-version (name, download locations, and the package's fingerprint, all
+#     covered by the update's signature). `summit-kernel install` fetches it: from Debian's package servers
+#     through apt, or, once Debian has moved on to a newer kernel, as a direct download from Debian's
+#     servers or its permanent snapshot archive, checked against that fingerprint before it is installed.
+#   - A kernel without Summit's Wi-Fi driver is removed (never the running one), so the computer cannot
+#     start into a kernel without Wi-Fi.
+#   - The newest kernel with drivers is the one the computer starts; the one before it stays as a fallback
+#     (hold Shift while starting to choose it under "Advanced options").
+#
+#   summit-kernel install    fetch the kernel the installed Summit update describes, then tidy
+#   summit-kernel tidy       the rules above, nothing downloaded
+#   summit-kernel status     installed kernels and whether Summit's drivers are there for each
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export DEBIAN_FRONTEND=noninteractive
+WANT_FILE=/usr/local/lib/summitos/kernel-version
+STATUS=/var/lib/summit-kernel/status
+APT="apt-get -y -q -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold"
+RUNNING=$(uname -r)
+
+has_drivers() { ls /usr/lib/modules/"$1"/updates/summit/wl.ko* >/dev/null 2>&1; }
+pkg_state() { dpkg-query -W -f '${db:Status-Abbrev}' "linux-image-$1" 2>/dev/null; }
+installed() {   # kernel versions with a fully installed Debian kernel package, oldest first
+  dpkg-query -W -f '${Package} ${db:Status-Abbrev}\n' 'linux-image-[0-9]*' 2>/dev/null |
+    awk '$2 ~ /^.i/ {sub("^linux-image-", "", $1); print $1}' | sort -V
+}
+log() { echo "summit-kernel: $*"; logger -t summit-kernel "$*" 2>/dev/null || true; }
+say() { mkdir -p "$(dirname "$STATUS")"; printf '%s\n' "$*" > "$STATUS"; }
+field() { sed -n "s/^$1=//p" "$WANT_FILE" 2>/dev/null; }
+mark() {        # apt-mark, waiting while Debian's own background updates hold the package lock
+  i=0
+  while [ $i -lt 60 ]; do apt-mark "$1" "$2" >/dev/null 2>&1 && return 0; i=$((i+1)); sleep 5; done
+  log "could not mark $2 as $1"; return 1
+}
+
+tidy() {
+  # the "always the latest kernel" package would bring kernels Summit has no drivers for. Keep every kernel
+  # that is installed, take that package away, and stop holding anything (alpha 2 held them).
+  for k in $(installed); do mark manual "linux-image-$k"; done
+  for p in $(apt-mark showhold 2>/dev/null | grep '^linux-image-'); do mark unhold "$p"; done
+  if dpkg-query -W -f '${db:Status-Abbrev}' linux-image-amd64 2>/dev/null | grep -q '^.i'; then
+    $APT purge linux-image-amd64 >/dev/null 2>&1 && log "removed the automatic-latest-kernel package"
+  fi
+  # drivers that arrived with an update for a kernel that was already installed must be found
+  for k in $(installed); do [ -d "/usr/lib/modules/$k/updates/summit" ] && depmod "$k" 2>/dev/null; done
+  all=$(installed); n=$(echo "$all" | grep -c .)
+  # kernels with no Summit Wi-Fi driver go (never the running one, never the last one)
+  for k in $all; do
+    [ "$k" = "$RUNNING" ] && continue; [ "$n" -le 1 ] && break
+    if ! has_drivers "$k"; then
+      $APT purge "linux-image-$k" >/dev/null 2>&1 && { log "removed kernel $k: no Summit drivers for it"; n=$((n-1)); }
+    fi
+  done
+  # keep two: the newest, and the one before it (and always the running one)
+  good=$(for k in $(installed); do has_drivers "$k" && echo "$k"; done)
+  newest=$(echo "$good" | tail -n 1); second=$(echo "$good" | tail -n 2 | head -n 1)
+  for k in $(installed); do
+    case "$k" in "$newest"|"$second"|"$RUNNING") continue ;; esac
+    $APT purge "linux-image-$k" >/dev/null 2>&1 && log "removed old kernel $k"
+  done
+  # folders left behind by kernels whose package is completely gone (only then: a half-installed kernel keeps them)
+  for d in /usr/lib/modules/*; do
+    [ -d "$d" ] || continue; k=$(basename "$d"); [ "$k" = "$RUNNING" ] && continue
+    case "$(pkg_state "$k")" in ""|un*|pn*|rc*) rm -rf "$d" ;; esac
+  done
+  return 0
+}
+
+fetch_deb() {   # direct download, checked against the fingerprint in the signed update; prints the file
+  deb=$(field deb); sum=$(field sha256)
+  case "$deb" in *[!0-9A-Za-z.+_~-]*|"") return 1 ;; esac
+  case "$sum" in *[!0-9a-f]*|"") return 1 ;; esac
+  [ ${#sum} -eq 64 ] || return 1
+  dir=/var/cache/summit-kernel; mkdir -p "$dir"; chmod 700 "$dir"; out="$dir/$deb"
+  for url in $(field url); do
+    case "$url" in https://*) ;; *) continue ;; esac
+    rm -f "$out.part"
+    if curl -fsSL --proto =https --retry 2 --connect-timeout 20 --max-time 1800 -o "$out.part" "$url" 2>/dev/null; then
+      if [ "$(sha256sum "$out.part" | cut -d' ' -f1)" = "$sum" ]; then mv "$out.part" "$out"; echo "$out"; return 0; fi
+      log "download from $url did not match its fingerprint; ignored"
+    fi
+  done
+  rm -f "$out.part"; return 1
+}
+
+install_kernel() {
+  [ -r "$WANT_FILE" ] || return 0
+  want=$(field version); pkg=$(field package)
+  case "$want" in *[!0-9A-Za-z.+_-]*|"") log "kernel-version is unreadable"; say "error unreadable kernel description"; return 1 ;; esac
+  [ "$pkg" = "linux-image-$want" ] || { log "kernel-version does not match itself"; say "error unreadable kernel description"; return 1; }
+  if pkg_state "$want" | grep -q '^.i'; then say "ok $want"; return 0; fi
+  if ! has_drivers "$want"; then log "no Summit drivers for $want in this update; not installing it"; say "error no drivers for $want"; return 1; fi
+  say "installing $want"
+  got=0
+  if [ -z "${SUMMIT_KERNEL_NO_APT:-}" ]; then          # (the variable is for testing the download route)
+    $APT update >/dev/null 2>&1 || true
+    $APT install "$pkg" >/var/log/summit-kernel.log 2>&1 && got=1
+  fi
+  if [ $got = 0 ]; then
+    f=$(fetch_deb) && $APT install "$f" >>/var/log/summit-kernel.log 2>&1 && got=1
+    rm -f /var/cache/summit-kernel/*.deb
+  fi
+  if [ $got = 1 ] && pkg_state "$want" | grep -q '^.i'; then
+    mark manual "$pkg"; depmod "$want"
+    log "installed kernel $want; it is used from the next restart"; say "ok $want restart"
+  else
+    log "could not install kernel $want (see /var/log/summit-kernel.log); staying on $RUNNING"
+    say "error could not download kernel $want"
+    return 1
+  fi
+}
+
+case "${1:-}" in
+  install) install_kernel; rc=$?; tidy; exit $rc ;;
+  tidy) tidy ;;
+  status)
+    for k in $(installed); do
+      printf '%s%s  drivers=%s\n' "$k" "$([ "$k" = "$RUNNING" ] && echo ' (running)')" "$(has_drivers "$k" && echo yes || echo NO)"
+    done
+    [ -r "$STATUS" ] && echo "last: $(cat "$STATUS")" ;;
+  *) echo "usage: summit-kernel install|tidy|status" >&2; exit 64 ;;
+esac

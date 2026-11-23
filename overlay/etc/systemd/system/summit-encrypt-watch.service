@@ -1,0 +1,12 @@
+[Unit]
+Description=Summit OS home folder encryption: finish pending work
+Documentation=file:/usr/local/sbin/summit-encrypt-home
+After=local-fs.target systemd-logind.service summit-encrypt-recover.service
+ConditionDirectoryNotEmpty=/var/lib/summit-encrypt
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/summit-encrypt-home watch
+
+[Install]
+WantedBy=multi-user.target

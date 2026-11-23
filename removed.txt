@@ -12,3 +12,4 @@ usr/share/backgrounds/summitos/thumbs/summit-hills-light.png
 usr/share/backgrounds/summitos/summit-hills-dark.jpg
 usr/share/backgrounds/summitos/blur/summit-hills-dark.jpg
 usr/share/backgrounds/summitos/thumbs/summit-hills-dark.png
+usr/local/sbin/summit-kernel-hold

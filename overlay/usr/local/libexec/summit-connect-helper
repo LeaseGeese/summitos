@@ -20,6 +20,9 @@ write_smb_conf() {
    multicast dns register = yes
    security = user
    map to guest = never
+   hosts allow = 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fe80::/10 fc00::/7
+   hosts deny = ALL
+   server signing = mandatory
    load printers = no
    printing = bsd
    printcap name = /dev/null
@@ -71,14 +74,18 @@ case "$ACTION" in
     printf '%s\n%s\n' "$PW" "$PW" | smbpasswd -a -s "$CALLER" >/dev/null
     smbpasswd -e "$CALLER" >/dev/null
     systemctl enable --now smbd >/dev/null 2>&1
-    systemctl restart smbd ;;
+    systemctl restart smbd
+    /usr/local/sbin/summit-firewall apply || true ;;
   files-off)
-    systemctl disable --now smbd >/dev/null 2>&1 || true ;;
+    systemctl disable --now smbd >/dev/null 2>&1 || true
+    /usr/local/sbin/summit-firewall apply || true ;;
   ssh-on)
     install -m 0644 /usr/share/summitos/avahi/ssh.service /usr/share/summitos/avahi/sftp-ssh.service /etc/avahi/services/
-    systemctl enable --now ssh >/dev/null 2>&1 ;;
+    systemctl enable --now ssh >/dev/null 2>&1
+    /usr/local/sbin/summit-firewall apply || true ;;
   ssh-off)
     rm -f /etc/avahi/services/ssh.service /etc/avahi/services/sftp-ssh.service
-    systemctl disable --now ssh ssh.socket >/dev/null 2>&1 || true ;;
+    systemctl disable --now ssh ssh.socket >/dev/null 2>&1 || true
+    /usr/local/sbin/summit-firewall apply || true ;;
   *) echo "unknown action" >&2; exit 64 ;;
 esac

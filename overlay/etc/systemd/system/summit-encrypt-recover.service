@@ -1,0 +1,13 @@
+[Unit]
+Description=Summit OS home folder encryption: undo or finish work a power cut interrupted
+Documentation=file:/usr/local/sbin/summit-encrypt-home
+After=local-fs.target
+Before=systemd-user-sessions.service display-manager.service
+ConditionDirectoryNotEmpty=/var/lib/summit-encrypt
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/summit-encrypt-home recover
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Security settings that need an administrator's password (see org.summitos.security.policy).
+# Home-folder encryption is only ever started for the person who asked: the account is taken from who
+# called this, never from what they typed.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ -n "${PKEXEC_UID:-}" ] || { echo "run through pkexec" >&2; exit 1; }
+WHO=$(id -nu "$PKEXEC_UID") || exit 1
+case "${1:-}" in
+  firewall-on)    exec /usr/local/sbin/summit-firewall on ;;
+  firewall-off)   exec /usr/local/sbin/summit-firewall off ;;
+  encrypt-start)  exec /usr/local/sbin/summit-encrypt-home start "$WHO" ;;      # password arrives on standard input
+  encrypt-finish) exec /usr/local/sbin/summit-encrypt-home finish "$WHO" ;;
+  encrypt-cancel) exec /usr/local/sbin/summit-encrypt-home cancel "$WHO" ;;
+  *) echo "unknown action" >&2; exit 64 ;;
+esac

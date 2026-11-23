@@ -1,0 +1,6 @@
+// Summit OS: fetch and install Debian's security fixes every day, in the background.
+// (What may be installed is limited to Debian's security and stable-update channels by
+//  /etc/apt/apt.conf.d/50unattended-upgrades; the kernel is updated by Summit updates instead.)
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";

@@ -1,0 +1,17 @@
+[Unit]
+Description=Summit OS firewall
+Documentation=file:/usr/local/sbin/summit-firewall
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+After=local-fs.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/summit-firewall apply
+ExecReload=/usr/local/sbin/summit-firewall apply
+
+[Install]
+WantedBy=sysinit.target

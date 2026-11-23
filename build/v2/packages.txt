@@ -23,6 +23,9 @@ pciutils usbutils smartmontools                                       # used by 
 network-manager network-manager-gnome wpasupplicant iw rfkill iproute2 wireless-regdb   # Wi-Fi and wired networking
 avahi-daemon avahi-utils libnss-mdns                                  # finding Macs and printers by name (.local)
 nftables                                                              # the firewall
+apparmor                                                              # confines programs to what they need
+unattended-upgrades                                                   # Debian's security fixes, installed daily
+fscrypt libpam-fscrypt                                                # home folder encryption, unlocked at sign-in
 openssh-server samba samba-vfs-modules x11vnc uxplay                  # Sharing switches (all off until turned on)
 ca-certificates curl                                                  # secure downloads (updates, App Store)
 

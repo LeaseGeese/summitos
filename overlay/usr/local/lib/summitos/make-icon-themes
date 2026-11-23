@@ -64,7 +64,8 @@ for name, col in COLORS.items():
             if os.path.lexists(dst): os.remove(dst)
             os.symlink(f"/usr/share/summitos/icons/{summit}.svg", dst)
         dirs.append("scalable/apps")
-        inherits = "Papirus-Dark,Papirus,hicolor" if dark else "Papirus,hicolor"
+        # light menu bar: Papirus-Light has dark menu-bar (status) icons; plain Papirus has white ones for dark bars
+        inherits = "Papirus-Dark,Papirus,hicolor" if dark else "Papirus-Light,Papirus,hicolor"
         with open(os.path.join(root, "index.theme"), "w") as fh:
             fh.write(f"[Icon Theme]\nName={theme}\nComment=Papirus with {name.lower()} folders (Summit OS)\nInherits={inherits}\nHidden=false\nDirectories={','.join(dirs)}\n\n")
             for d in dirs:

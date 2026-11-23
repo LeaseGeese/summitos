@@ -514,9 +514,10 @@ class SharingPage(Gtk.Box):
                 m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.OK,
                                       text="AirPlay speakers couldn't be turned on")
                 m.format_secondary_text((r.stderr or "The sound system didn't accept it.").strip()[-300:]); m.run(); m.destroy(); return False
-            set_autostart("airplay-speakers", "AirPlay Speakers", "sh -c 'sleep 8; pactl load-module module-raop-discover'", True)
+            sh("summit-connect-agent", "fw-open-speakers")
+            set_autostart("airplay-speakers", "AirPlay Speakers", "summit-connect-agent speakers", True)
         else:
-            set_autostart("airplay-speakers", "", "", False); sh("pactl", "unload-module", "module-raop-discover")
+            set_autostart("airplay-speakers", "", "", False); sh("summit-connect-agent", "stop-speakers")
         return True
 
     def ask_password(self, title, text, max_len=0):
@@ -562,14 +563,230 @@ class SharingPage(Gtk.Box):
             set_autostart("airplay", "", "", False); sh("summit-connect-agent", "stop-airplay"); return True
         set_autostart("airplay", "AirPlay Receiver", "summit-connect-agent airplay", True)
         subprocess.Popen(["summit-connect-agent", "airplay"], start_new_session=True); return True
+    def kvm_command(self):
+        """Keyboard & Mouse Sharing: Barrier where the system has it, otherwise Deskflow from the App Store."""
+        if shutil.which("barrier"): return ["barrier"]
+        for base in (os.path.join(HOME, ".local/share/flatpak"), "/var/lib/flatpak"):
+            if os.path.isdir(os.path.join(base, "app", "org.deskflow.deskflow")): return ["flatpak", "run", "org.deskflow.deskflow"]
+        return None
+
     def toggle_barrier(self, on):
         if not on:
-            set_autostart("barrier", "", "", False); sh("pkill", "-u", USER, "-x", "barrier"); sh("pkill", "-u", USER, "-x", "barrierc"); return True
-        set_autostart("barrier", "Keyboard & Mouse Sharing", "barrier", True)
-        subprocess.Popen(["barrier"], start_new_session=True); return True
+            set_autostart("barrier", "", "", False)
+            for n in ("barrier", "barrierc", "deskflow", "deskflow-core"): sh("pkill", "-u", USER, "-x", n)
+            return True
+        cmd = self.kvm_command()
+        if not cmd:
+            m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.INFO,
+                                  buttons=Gtk.ButtonsType.NONE, text="Install Deskflow first")
+            m.format_secondary_text("Keyboard & Mouse Sharing uses the free app Deskflow, on this computer and on your Mac. "
+                                    "Get it from the App Store (search for Deskflow), then turn this on again.")
+            m.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open App Store", Gtk.ResponseType.OK)
+            if m.run() == Gtk.ResponseType.OK: subprocess.Popen(["summit-appstore"], start_new_session=True)
+            m.destroy(); return False
+        set_autostart("barrier", "Keyboard & Mouse Sharing", " ".join(cmd), True)
+        subprocess.Popen(cmd, start_new_session=True); return True
     def toggle_ssh(self, on): return self.helper("ssh-on" if on else "ssh-off")
 
 # ======================================================================= Mouse & Trackpad
+# ======================================================================= Privacy & Security
+FIREWALL = "/usr/local/sbin/summit-firewall"
+ENCRYPT = "/usr/local/sbin/summit-encrypt-home"
+SEC_HELPER = "/usr/local/libexec/summit-security-helper"
+OPEN_NAMES = {"ssh": "Remote Login", "files": "File Sharing", "screen": "Screen Sharing", "airplay": "AirPlay Receiver",
+              "drop": "Summit Drop", "speakers": "AirPlay Speakers"}
+
+class SecurityPage(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.pack_start(card(section("Privacy & Security",
+            "Summit blocks other devices from connecting to this computer, checks every Summit update before installing it, "
+            "and installs Debian's security fixes by itself every day.")), False, False, 0)
+        # --- firewall
+        fw = self.firewall_state()
+        self.fw_row = SwitchRow("security-high", "Firewall", self.firewall_text(fw), fw["state"] == "on", self.toggle_firewall)
+        self.pack_start(card(self.fw_row), False, False, 0)
+        # --- home folder encryption
+        self.enc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.pack_start(card(self.enc_box), False, False, 0)
+        self.refresh_encryption()
+        # --- updates
+        up = json.loads(sh("summit-update", "status").stdout or "{}")
+        signed = bool(up.get("signed_updates"))
+        auto = os.path.exists("/etc/apt/apt.conf.d/20summit-auto-upgrades") and os.path.exists("/usr/bin/unattended-upgrade")
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for ok, title, text in (
+            (signed, "Signed Summit updates", "Every Summit update carries a digital signature. This computer checks it, and checks every file "
+                     "against it, before anything is installed. An update that was altered on the way, or that did not come from Summit, is refused."
+                     if signed else "Summit updates are not being checked yet. They will be after the next update."),
+            (auto, "Automatic security fixes", "Debian's security fixes for the programs on this computer are downloaded and installed in the "
+                   "background every day." if auto else "Turned off."),
+            self.kernel_row()):
+            r = Gtk.Box(spacing=14)
+            img = Gtk.Image.new_from_icon_name("emblem-ok-symbolic" if ok else "dialog-warning-symbolic", Gtk.IconSize.DND); img.set_pixel_size(24)
+            r.pack_start(img, False, False, 0)
+            t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t.pack_start(label(f"<b>{title}</b>", markup=True), False, False, 0)
+            t.pack_start(label(f"<small>{GLib.markup_escape_text(text)}</small>", "summit-subtle", markup=True), False, False, 0)
+            r.pack_start(t, True, True, 0); rows.pack_start(r, False, False, 0)
+        self.pack_start(card(rows), False, False, 0)
+
+    def kernel_row(self):
+        """(ok, title, text) for the system kernel, from what summit-kernel last did."""
+        running = os.uname().release
+        try: last = open("/var/lib/summit-kernel/status").read().split()
+        except OSError: last = []
+        if last[:1] == ["ok"] and len(last) > 1 and last[1] != running and "restart" in last:
+            return False, "System kernel", f"A newer kernel with security fixes ({last[1].split('+')[0]}) is installed. Restart the computer to start using it."
+        if last[:1] == ["error"]:
+            return False, "System kernel", "The newest kernel with security fixes could not be downloaded; Summit tries again with the next update. " \
+                                           f"Running {running.split('+')[0]}."
+        return True, "System kernel", f"Kernel {running.split('+')[0]}. Kernel security fixes arrive with Summit updates, together with the Wi-Fi and Magic Mouse drivers built for them."
+
+    # ---- firewall
+    def firewall_state(self):
+        r = sh(FIREWALL, "status")
+        out = {"state": "on", "loaded": "no", "open": ""}
+        for part in (r.stdout or "").strip().split(" "):
+            k, _, v = part.partition("=")
+            if k in out: out[k] = v
+        out["open"] = (r.stdout or "").split("open=", 1)[1].strip() if "open=" in (r.stdout or "") else ""
+        return out
+
+    def firewall_text(self, fw):
+        if fw["state"] == "off":
+            return "<b>Off.</b> Any device that can reach this computer may connect to anything that is listening."
+        opened = [OPEN_NAMES.get(x, x) for x in fw["open"].split() if x]
+        t = "Other devices cannot start a connection to this computer. Everything you start yourself (websites, updates, AirPlay to a TV) works as usual."
+        if opened:
+            t += " Open to devices on the same network only, because you switched them on: " + GLib.markup_escape_text(", ".join(opened)) + "."
+        if fw["loaded"] == "no":
+            t += " <b>The firewall is not running right now; restart the computer.</b>"
+        return t
+
+    def toggle_firewall(self, on):
+        if not on:
+            m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.WARNING,
+                                  buttons=Gtk.ButtonsType.NONE, text="Turn the firewall off?")
+            m.format_secondary_text("Any device that can reach this computer could then connect to it. "
+                                    "Sharing features already open only what they need, so this is rarely necessary.")
+            m.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Turn Off", Gtk.ResponseType.OK)
+            go = m.run() == Gtk.ResponseType.OK; m.destroy()
+            if not go: return False
+        r = sh("pkexec", SEC_HELPER, "firewall-on" if on else "firewall-off", timeout=60)
+        ok = r.returncode == 0
+        GLib.timeout_add(300, self.update_firewall_text)
+        if not ok and r.returncode not in (126, 127):
+            self.error("The firewall setting could not be changed", r.stderr)
+        return ok
+
+    def update_firewall_text(self):
+        fw = self.firewall_state()
+        sub = self.fw_row.get_children()[1].get_children()[1]
+        sub.set_markup(f"<small>{self.firewall_text(fw)}</small>")
+        return False
+
+    # ---- home folder encryption
+    def refresh_encryption(self):
+        for c in self.enc_box.get_children(): c.destroy()
+        r = sh(ENCRYPT, "status")
+        try: st = json.loads(r.stdout)
+        except ValueError: st = {"state": "unavailable"}
+        state = st.get("state")
+        head = Gtk.Box(spacing=14)
+        img = Gtk.Image.new_from_icon_name("dialog-password", Gtk.IconSize.DND); img.set_pixel_size(32)
+        head.pack_start(img, False, False, 0)
+        txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        txt.pack_start(label("<b>Home Folder Encryption</b>", markup=True), False, False, 0)
+        if state == "on":
+            msg = ("<b>On.</b> Your files are stored scrambled on the drive and are unlocked when you sign in with your password. "
+                   "If the drive is removed, or before you have signed in, they cannot be read.")
+            if not st.get("recovery_key"): msg += " This home folder has no recovery key."
+        elif state == "waiting":
+            msg = "<b>Almost done.</b> Your home folder is encrypted. The unencrypted copy is erased a moment after you sign in."
+        elif state in ("prepared", "copying"):
+            msg = "<b>In progress.</b> Encryption was started but has not finished."
+        elif state == "off":
+            msg = ("<b>Off.</b> Encrypt your home folder so your documents, photos, browser data and passwords cannot be read "
+                   "if this computer or its drive is stolen. You will need your login password and a few minutes; you are signed out while your files are moved.")
+        else:
+            msg = "Not available on this computer."
+        if st.get("error"): msg += "\n<b>Last attempt:</b> " + GLib.markup_escape_text(st["error"])
+        txt.pack_start(label(f"<small>{msg}</small>", "summit-subtle", markup=True), False, False, 0)
+        head.pack_start(txt, True, True, 0)
+        if state == "off":
+            b = Gtk.Button(label="Encrypt…", valign=Gtk.Align.CENTER); b.connect("clicked", lambda *_: self.encrypt())
+            head.pack_end(b, False, False, 0)
+        elif state == "prepared":
+            b = Gtk.Button(label="Cancel", valign=Gtk.Align.CENTER)
+            b.connect("clicked", lambda *_: (sh("pkexec", SEC_HELPER, "encrypt-cancel", timeout=120), self.refresh_encryption()))
+            head.pack_end(b, False, False, 0)
+        self.enc_box.pack_start(head, False, False, 0); self.enc_box.show_all()
+
+    def encrypt(self):
+        top = self.get_toplevel()
+        d = Gtk.Dialog(title="Encrypt Home Folder", transient_for=top, modal=True)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Continue", Gtk.ResponseType.OK); d.set_default_response(Gtk.ResponseType.OK)
+        b = d.get_content_area(); b.set_spacing(10); b.set_margin_start(18); b.set_margin_end(18); b.set_margin_top(14); b.set_margin_bottom(6)
+        b.add(label("<b>Encrypt your home folder</b>", markup=True))
+        b.add(label("1. Type your login password. Summit then shows you a recovery key: write it down. It is the only way in if your "
+                    "password is ever lost or reset.\n2. Save your work. Summit signs you out and moves your files into the encrypted "
+                    "folder. This takes a few minutes, longer with many files.\n3. Sign in again with your password.\n\n"
+                    "Your original files are kept untouched until you have signed in successfully, so nothing is lost if something goes wrong. "
+                    "After that they are overwritten and erased. Files you deleted before today may still be recoverable from the drive; "
+                    "encryption protects everything you keep from now on."))
+        e = Gtk.Entry(visibility=False, activates_default=True, placeholder_text="Your login password"); b.add(e)
+        err = label("", "summit-subtle"); b.add(err)
+        d.show_all()
+        while True:
+            if d.run() != Gtk.ResponseType.OK: d.destroy(); return
+            pw = e.get_text()
+            if not pw: continue
+            err.set_text("Checking… (Summit asks for an administrator's password next)")
+            while Gtk.events_pending(): Gtk.main_iteration()
+            r = sh("pkexec", SEC_HELPER, "encrypt-start", input=pw + "\n", timeout=600)
+            if r.returncode in (126, 127): err.set_text(""); continue
+            if r.returncode == 2 and "not right" in (r.stderr or ""):
+                err.set_text("That password is not right."); e.set_text(""); continue
+            if r.returncode != 0:
+                d.destroy(); self.error("Encryption could not be started", r.stderr); self.refresh_encryption(); return
+            try: key = json.loads(r.stdout)["recovery_key"]
+            except (ValueError, KeyError):
+                d.destroy(); self.error("Encryption could not be started", "No recovery key came back."); self.refresh_encryption(); return
+            break
+        d.destroy(); pw = None
+        self.show_recovery_key(key)
+
+    def show_recovery_key(self, key):
+        top = self.get_toplevel()
+        d = Gtk.Dialog(title="Your Recovery Key", transient_for=top, modal=True)
+        d.add_buttons("Cancel Encryption", Gtk.ResponseType.CANCEL, "Sign Out and Encrypt", Gtk.ResponseType.OK)
+        go = d.get_widget_for_response(Gtk.ResponseType.OK); go.set_sensitive(False); go.get_style_context().add_class("suggested-action")
+        b = d.get_content_area(); b.set_spacing(12); b.set_margin_start(18); b.set_margin_end(18); b.set_margin_top(14); b.set_margin_bottom(6)
+        b.add(label("<b>Write this recovery key down and keep it somewhere safe, away from this computer.</b>", markup=True))
+        k = Gtk.Label(label=key, selectable=True); k.get_style_context().add_class("summit-recovery-key")
+        prov = Gtk.CssProvider(); prov.load_from_data(b".summit-recovery-key { font-family: 'JetBrains Mono', monospace; font-size: 20pt; font-weight: 700; letter-spacing: 2px; padding: 12px; }")
+        k.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        b.add(k)
+        b.add(label("It is shown only this once. If you forget your password, or someone resets it, this key is the only way to get to your files. "
+                    "Summit cannot recover them without it.", "summit-subtle"))
+        chk = Gtk.CheckButton(label="I have written down my recovery key"); b.add(chk)
+        chk.connect("toggled", lambda c: go.set_sensitive(c.get_active()))
+        b.add(label("Save your work in other apps first: you will be signed out.", "summit-subtle"))
+        d.show_all()
+        resp = d.run(); d.destroy()
+        if resp != Gtk.ResponseType.OK:
+            sh("pkexec", SEC_HELPER, "encrypt-cancel", timeout=120); self.refresh_encryption(); return
+        r = sh("pkexec", SEC_HELPER, "encrypt-finish", timeout=120)
+        if r.returncode != 0:
+            self.error("Encryption could not be finished", r.stderr); self.refresh_encryption()
+
+    def error(self, title, detail):
+        m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.ERROR,
+                              buttons=Gtk.ButtonsType.OK, text=title)
+        m.format_secondary_text((detail or "Something went wrong.").strip()[-400:]); m.run(); m.destroy()
+
+
 class MousePage(Gtk.Box):
     """Scrolling and gestures. Each switch is a small file in ~/.config/summit that summit-gestures (scrolling,
     swipes) and summit-wm-helper (green button) read, so changes apply at once."""
@@ -792,7 +1009,8 @@ MORE = [("Displays", "preferences-desktop-display", ["xfce4-display-settings"]),
 class Settings(Gtk.Window):
     PAGES = [("appearance", "Appearance", "preferences-desktop-theme"), ("storage", "Storage", "drive-harddisk"),
              ("mouse", "Mouse & Trackpad", "preferences-desktop-peripherals"),
-             ("sharing", "Sharing", "folder-remote"), ("bluetooth", "Bluetooth", "bluetooth"),
+             ("sharing", "Sharing", "folder-remote"), ("security", "Privacy & Security", "security-high"),
+             ("bluetooth", "Bluetooth", "bluetooth"),
              ("update", "Software Update", "summit-update"),
              ("about", "About This iMac", "summitos")]
     def __init__(self, page="appearance"):
@@ -842,7 +1060,7 @@ class Settings(Gtk.Window):
             if k == "bluetooth":
                 import summit_bluetooth; page = summit_bluetooth.BluetoothPage()      # loaded only when opened
             else:
-                page = {"appearance": AppearancePage, "storage": StoragePage, "mouse": MousePage, "sharing": SharingPage, "update": UpdatePage, "about": AboutPage}[k]()
+                page = {"appearance": AppearancePage, "storage": StoragePage, "mouse": MousePage, "sharing": SharingPage, "security": SecurityPage, "update": UpdatePage, "about": AboutPage}[k]()
             wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); wrap.set_margin_start(28); wrap.set_margin_end(28); wrap.set_margin_top(22)
             wrap.pack_start(page, False, False, 0)
             self.stack.add_named(wrap, k); wrap.show_all(); self.built[k] = wrap

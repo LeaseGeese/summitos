@@ -97,7 +97,8 @@ for t in /usr/share/icons/Summit-* /usr/share/icons/hicolor; do gtk-update-icon-
 /usr/local/lib/summitos/bluetooth-setup >/dev/null || true
 dconf update; update-desktop-database -q /usr/share/applications || true
 plymouth-set-default-theme summit || true
-systemctl enable mbpfan zramswap NetworkManager lightdm avahi-daemon earlyoom summit-tune.service summit-update.timer 2>/dev/null || true
+systemctl enable mbpfan zramswap NetworkManager lightdm avahi-daemon earlyoom summit-tune.service summit-update.timer summit-firewall.service summit-encrypt-recover.service summit-encrypt-watch.service apparmor.service 2>/dev/null || true
+passwd -l root >/dev/null 2>&1 || true
 systemctl disable smbd nmbd ssh ssh.socket NetworkManager-wait-online.service e2scrub_all.timer smartmontools 2>/dev/null || true
 systemctl --global enable summit-update-watch.path 2>/dev/null || true
 grep -qx applesmc /etc/modules || echo applesmc >> /etc/modules
