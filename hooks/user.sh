@@ -52,6 +52,24 @@ if [ ! -e "$HOME/.config/summit/calendar-205" ]; then
     fi
   done
 fi
+# 2.1.0: everyone gets their own picture on the sign-in screen (their initials in their accent colour) instead of
+# the Summit logo, until they choose one in Settings → Personalize (once; a picture of their own is never replaced)
+if [ ! -e "$HOME/.config/summit/picture-210" ] && [ -n "${DISPLAY:-}" ]; then
+  touch "$HOME/.config/summit/picture-210"
+  python3 -c 'import sys; sys.path.insert(0, "/usr/local/lib/summitos"); import summit_you, summit_look
+a = summit_you.account()
+a["picture"] or summit_you.save_picture(summit_you.monogram(a["name"], summit_look.get().get("accent", "blue")))' >/dev/null 2>&1
+fi
+# 2.1.0: the Summit menu shows your picture and name at the top (once; switching it off again is kept)
+if [ ! -e "$HOME/.config/summit/menu-profile-210" ]; then
+  touch "$HOME/.config/summit/menu-profile-210"
+  if [ "$(xfconf-query -c xfce4-panel -p /plugins/plugin-1 2>/dev/null)" = whiskermenu ]; then
+    xfconf-query -c xfce4-panel -p /plugins/plugin-1/profile-shape -s 0 >/dev/null 2>&1 ||
+      xfconf-query -c xfce4-panel -p /plugins/plugin-1/profile-shape -n -t int -s 0 >/dev/null 2>&1
+    rc="$HOME/.config/xfce4/panel/whiskermenu-1.rc"
+    [ -f "$rc" ] && sed -i 's/^profile-shape=.*/profile-shape=0/' "$rc"
+  fi
+fi
 # 1.29.0: photo wallpapers. The drawn Forest and Meadow pictures are gone and the default is now the Summit
 # photograph; anyone still on the old default or a removed picture moves to it once (other choices are kept)
 if [ ! -e "$HOME/.config/summit/walls-1290" ]; then

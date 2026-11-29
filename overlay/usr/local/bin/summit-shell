@@ -39,7 +39,8 @@ SPOTLIGHT_HIDE = {"xfce4-settings-editor.desktop", "xfce-settings-manager.deskto
 def is_system_setting(a):
     cats = set((a.get_categories() or "").split(";"))
     return bool(cats & {"X-XFCE-SettingsDialog", "DesktopSettings", "HardwareSettings"}) and a.get_id() != "summit-settings.desktop"
-SETTINGS_PAGES = [("Appearance", "Dark mode, accent colour, wallpaper, glass, text size, dock", "appearance", "preferences-desktop-theme"),
+SETTINGS_PAGES = [("Personalize", "Appearance: your picture and name, dark mode, accent colour, wallpaper, motion, glass, text size, dock", "appearance", "preferences-desktop-theme"),
+                  ("Memory", "Compressed memory, swap on the SSD", "storage", "media-flash"),
                   ("Storage", "Drives, free space, set up iMac HD", "storage", "drive-harddisk"),
                   ("Sharing", "File Sharing, Screen Sharing, AirPlay, Time Machine, SSH", "sharing", "folder-remote"),
                   ("Software Update", "Updates, live testing, roll back, version", "update", "summit-update"),
@@ -314,12 +315,17 @@ class Launchpad(Gtk.Window):
         self.entry.connect("activate", lambda *_: self.launch_selected())
         self.connect("key-press-event", self.on_key)
         self.connect("focus-out-event", lambda *_: GLib.timeout_add(100, self.hide_if_unfocused))
-        self._tick = 0; self._last = None; self._still = 0
+        self._tick = 0; self._last = None; self._still = 0; self._rate = 9.5
         self.connect("map", self.hover_start); self.connect("unmap", self.hover_stop)
         self.populate()
 
     # ---- hover: the icon under the pointer grows a little and eases back when the pointer leaves
     def hover_start(self, *_):
+        try:
+            import summit_look; motion = summit_look.get().get("motion", "balanced")
+        except Exception: motion = "balanced"
+        self._rate = {"calm": 7.0, "balanced": 9.5, "brisk": 13.0}.get(motion, 9.5)
+        if motion == "reduced": return
         if not self._tick and not os.path.exists(os.path.join(HOME, ".config", "summit", "no-launchpad-hover")):
             self._last = None; self._still = 0
             self._tick = self.add_tick_callback(self.hover_tick)
@@ -333,7 +339,7 @@ class Launchpad(Gtk.Window):
         if win is None: return True
         seat = self.get_display().get_default_seat(); _, px, py, _ = win.get_device_position(seat.get_pointer())
         now = clock.get_frame_time(); dt = min(0.05, (now - self._last) / 1e6) if self._last else 0.016; self._last = now
-        ease = 1 - math.exp(-dt * 14)                      # each icon follows its target smoothly
+        ease = 1 - math.exp(-dt * self._rate)              # each icon follows its target smoothly (rate: the motion pace)
         radius = None; moving = False
         for c in self.flow.get_children():
             ic = getattr(c, "icon", None)
@@ -444,6 +450,63 @@ class Launchpad(Gtk.Window):
             if sel: sel[0].grab_focus()
         return False
 
+# ------------------------------------------------------------------ hello
+def first_name():
+    import pwd
+    try: full = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+    except KeyError: full = ""
+    return (full.split() or [os.environ.get("USER", "")])[0]
+
+def greeting(now=None):
+    h = (now or time.localtime()).tm_hour
+    return "Good morning" if 5 <= h < 12 else "Good afternoon" if 12 <= h < 17 else "Good evening" if 17 <= h < 24 else "Hello"
+
+def session_age():
+    """Seconds since this desktop session started (0 if unknown)."""
+    try:
+        up = float(open("/proc/uptime").read().split()[0]); tick = os.sysconf("SC_CLK_TCK")
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit(): continue
+            try:
+                if os.stat(f"/proc/{pid}").st_uid != os.getuid() or open(f"/proc/{pid}/comm").read().strip() != "xfce4-session": continue
+                return up - int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[19]) / tick
+            except (OSError, ValueError, IndexError): continue
+    except OSError: pass
+    return 0
+
+class Hello(Gtk.Window):
+    """A quiet hello when you sign in: "Good evening, David." on a glass card that floats in, stays a moment and
+    drifts away (the compositor does the motion, at the pace chosen in Settings). It never takes the keyboard
+    or the mouse: clicks go straight through it."""
+    def __init__(self):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL, title="Hello")
+        glassify(self, "summit-shell")
+        self.set_decorated(False); self.set_skip_taskbar_hint(True); self.set_skip_pager_hint(True)
+        self.set_keep_above(True); self.set_accept_focus(False); self.set_focus_on_map(False); self.set_resizable(False)
+        self.set_type_hint(Gdk.WindowTypeHint.SPLASHSCREEN)
+        card = Gtk.Box(spacing=18); card.get_style_context().add_class("summit-spotlight-card")
+        row = Gtk.Box(spacing=18, margin_top=22, margin_bottom=22, margin_start=26, margin_end=40)
+        try:                                   # your own picture beside the words, as on the sign-in screen
+            import summit_you, summit_look
+            a = summit_you.account()
+            row.pack_start(summit_you.Face(64, summit_you.current_picture(a["name"], summit_look.get().get("accent", "blue"))), False, False, 0)
+        except Exception as e:
+            print("hello picture:", e, file=sys.stderr)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
+        name = first_name()
+        t = Gtk.Label(label=f"{greeting()}, {name}." if name else f"{greeting()}.", xalign=0); t.get_style_context().add_class("summit-hello-title")
+        d = Gtk.Label(label=time.strftime("%A, %B %-d"), xalign=0); d.get_style_context().add_class("summit-hello-sub")
+        text.pack_start(t, False, False, 0); text.pack_start(d, False, False, 0)
+        row.pack_start(text, False, False, 0); card.pack_start(row, True, True, 0); self.add(card)
+        self.connect("realize", lambda w: w.get_window().input_shape_combine_region(cairo.Region(), 0, 0))
+    def greet(self, seconds=2.8):
+        disp = Gdk.Display.get_default(); mon = disp.get_primary_monitor() or disp.get_monitor(0); g = mon.get_geometry()
+        self.get_child().show_all()
+        nat = self.get_preferred_size()[1]
+        self.move(g.x + (g.width - nat.width) // 2, g.y + int(g.height * 0.36) - nat.height // 2)
+        self.show_all()
+        GLib.timeout_add(int(seconds * 1000), lambda: (self.destroy(), False)[1])
+
 # ------------------------------------------------------------------ the shell
 # ------------------------------------------------------------------ full-screen title bar
 class FullscreenBar(Gtk.Window):
@@ -508,7 +571,7 @@ class Shell(Gtk.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.css = None; self.app_list = []; self.cc_mod = None; self.cc_win = None
-        for name in ("spotlight", "launchpad", "control-center", "reload"):
+        for name in ("spotlight", "launchpad", "control-center", "reload", "hello"):
             act = Gio.SimpleAction.new(name, None); act.connect("activate", self.on_action, name); self.add_action(act)
         # appearance changes ("mode=dark accent=green"), applied here so nothing has to start up
         act = Gio.SimpleAction.new("fullscreen-bar", GLib.VariantType.new("s"))
@@ -536,6 +599,29 @@ class Shell(Gtk.Application):
         GLib.timeout_add_seconds(10, lambda: (GLib.idle_add(lambda: (self.pad, False)[1], priority=GLib.PRIORITY_LOW), False)[1])
         self.dock_handle = None; GLib.timeout_add_seconds(4, self.start_dock_handle)     # drag the Dock's ends to resize it
         self.keep_app_name_left()
+        GLib.timeout_add_seconds(3, self.hello_at_sign_in)
+
+    def hello_at_sign_in(self):
+        """Once per sign-in, unless switched off in Settings → Personalize. A restart of this program later in the
+        session (after an update, say) doesn't say hello again."""
+        flag = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "summit-hello")
+        if os.path.exists(flag) or os.path.exists(os.path.join(HOME, ".config", "summit", "no-hello")): return False
+        try: open(flag, "w").close()
+        except OSError: pass
+        if session_age() >= 120: return False
+        # the compositor (which draws the glass and the motion) starts alongside this program at sign-in: say hello
+        # as soon as it is up, and not at all if it hasn't come within half a minute
+        scr = Gdk.Screen.get_default(); self._hello_due = True
+        def ready(*_):
+            if self._hello_due and scr.is_composited():
+                self._hello_due = False; GLib.timeout_add(700, lambda: (self.say_hello(), False)[1])
+        if scr.is_composited(): ready(); return False
+        hid = scr.connect("composited-changed", ready)
+        GLib.timeout_add_seconds(30, lambda: (scr.disconnect(hid), False)[1])
+        return False
+
+    def say_hello(self):
+        h = Hello(); h.set_application(self); h.greet()
 
     # ---- the app name in the menu bar stays next to the Summit menu
     # The menu bar's app-name plugin (xfce4-appmenu-plugin) switches its own "expand" setting on every time it
@@ -673,6 +759,8 @@ class Shell(Gtk.Application):
             w.present_with_time(Gtk.get_current_event_time() or Gdk.CURRENT_TIME); w.set_focus(None)
         elif name == "reload":
             self.reload_apps(); self.load_css()
+        elif name == "hello":
+            self.say_hello()
 
 if __name__ == "__main__":
     sys.exit(Shell().run(sys.argv))

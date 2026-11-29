@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+# The name the menu bar shows while one of its own menus (the Summit menu, the calendar) is open, instead of the
+# program name "Panel"
+Name=Summit
+Icon=summitos
+Exec=xfce4-panel
+StartupWMClass=Xfce4-panel
+NoDisplay=true
+Categories=X-Summit-Hidden;

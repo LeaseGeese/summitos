@@ -1,0 +1,251 @@
+#!/usr/bin/python3
+"""summit-memory: how Summit makes the memory it has go further, the way a Mac does.
+
+  1. Compressed memory. Memory an app hasn't touched for a while is squeezed (zstd, usually to a third of its
+     size) and kept in RAM, so 8 GB holds noticeably more before anything slows down.
+  2. The SSD. When compressed memory is full, the parts used least move to a swap file on the startup drive,
+     instead of apps being closed. They come back on their own when an app needs them again.
+
+  summit-memory apply          set it up (summit-memory.service runs this at every start-up)
+  summit-memory status         what is in use right now, as JSON (works without administrator rights)
+  summit-memory ssd on|off     allow or stop using the drive (Settings → Storage asks for a password first)
+
+Two ways of running:
+  "tiered"  zswap: a compressed cache in RAM in front of /swapfile; it writes the least-used pages to the
+            drive when it fills, so the busy ones stay in fast memory
+  "ram"     zram: compressed memory only; nothing is ever written to the drive
+The drive is never used while any home folder is encrypted (pieces of open documents could otherwise end up on
+it unencrypted), when it is switched off in Settings, on the USB live system, on file systems that can't hold
+a swap file, or without enough free space. /etc/summit/memory.json holds the setting.
+"""
+import json, os, re, subprocess, sys, time
+
+CONF = "/etc/summit/memory.json"
+SWAPFILE = "/swapfile"
+ZSWAP = "/sys/module/zswap/parameters"
+STATE = "/run/summit-memory.json"
+GIB = 1024 ** 3
+
+def log(msg):
+    print(f"summit-memory: {msg}", flush=True)
+    try: subprocess.run(["logger", "-t", "summit-memory", msg], timeout=5)
+    except Exception: pass
+
+def run(*a, timeout=120):
+    try: return subprocess.run(list(a), capture_output=True, text=True, timeout=timeout)
+    except Exception as e:
+        class R: returncode = 1; stdout = ""; stderr = str(e)
+        return R()
+
+def read(path, default=""):
+    try:
+        with open(path) as f: return f.read().strip()
+    except OSError: return default
+
+def meminfo():
+    out = {}
+    for line in read("/proc/meminfo").splitlines():
+        k, _, v = line.partition(":")
+        try: out[k] = int(v.split()[0]) * 1024
+        except (ValueError, IndexError): pass
+    return out
+
+def swaps():
+    """Active swap devices: {name: (size, used)} in bytes."""
+    out = {}
+    for line in read("/proc/swaps").splitlines()[1:]:
+        p = line.split()
+        if len(p) >= 4: out[p[0]] = (int(p[2]) * 1024, int(p[3]) * 1024)
+    return out
+
+def setting():
+    try: return bool(json.load(open(CONF)).get("ssd", True))
+    except (OSError, ValueError): return True
+
+def live():
+    return any(k in read("/proc/cmdline") for k in ("boot=live", "boot=casper"))
+
+def homes():
+    out = set()
+    for line in read("/etc/passwd").splitlines():
+        p = line.split(":")
+        if len(p) > 6 and p[2].isdigit() and int(p[2]) >= 1000 and p[5].startswith("/home/") and os.path.isdir(p[5]):
+            out.add(p[5])
+    return sorted(out)
+
+def encrypted_home():
+    for h in homes():
+        r = run("fscrypt", "status", h, timeout=20)
+        if r.returncode == 0 and "is encrypted with fscrypt" in r.stdout: return h
+    return None
+
+def root_disk():
+    """(file system type, rotational?) of the drive / is on."""
+    fs = run("findmnt", "-no", "FSTYPE", "/").stdout.strip()
+    src = run("findmnt", "-no", "SOURCE", "/").stdout.strip()
+    parent = run("lsblk", "-no", "PKNAME", src).stdout.strip().splitlines()
+    dev = parent[0] if parent and parent[0] else os.path.basename(src)
+    return fs, read(f"/sys/block/{dev}/queue/rotational", "0") == "1"
+
+HALF = GIB // 2
+
+def free_space():
+    st = os.statvfs("/")
+    return st.f_bavail * st.f_frsize + (os.path.getsize(SWAPFILE) if os.path.exists(SWAPFILE) else 0)
+
+def target_size():
+    """As much as the RAM, between 2 and 8 GB, but never more than a quarter of the free space (in half-GB steps)."""
+    ram = meminfo().get("MemTotal", 4 * GIB)
+    want = min(8 * GIB, max(2 * GIB, -(-ram // GIB) * GIB))
+    return min(want, free_space() // 4) // HALF * HALF
+
+def decide():
+    """(mode, reason) for this computer right now."""
+    if live(): return "ram", "live"
+    if not setting(): return "ram", "off"
+    if encrypted_home(): return "ram", "encrypted"
+    fs, _ = root_disk()
+    if fs not in ("ext4", "xfs"): return "ram", "filesystem"
+    if target_size() < GIB or free_space() - target_size() < 4 * GIB: return "ram", "space"     # keep room for files
+    return "tiered", ""
+
+def sysctl(name, value):
+    try:
+        with open("/proc/sys/" + name.replace(".", "/"), "w") as f: f.write(str(value))
+    except OSError: pass
+
+def zswap(**params):
+    for k, v in params.items():
+        try:
+            with open(os.path.join(ZSWAP, k), "w") as f: f.write(str(v))
+        except OSError as e:
+            if k == "enabled": raise
+            log(f"zswap {k}={v} not taken ({e.strerror})")
+
+def drop_fstab_entry():
+    """This program switches the swap file on itself, at the right moment, so it isn't listed in /etc/fstab
+    (an entry there would bring it back at start-up even when it must stay off)."""
+    try: lines = open("/etc/fstab").read().splitlines()
+    except OSError: return
+    keep = [l for l in lines if not re.match(rf"^\s*{re.escape(SWAPFILE)}\s", l)]
+    if keep != lines:
+        with open("/etc/fstab.summit-new", "w") as f: f.write("\n".join(keep) + "\n")
+        os.replace("/etc/fstab.summit-new", "/etc/fstab")
+        log("the swap file is managed by summit-memory now (removed from /etc/fstab)")
+
+def ensure_swapfile(size):
+    if SWAPFILE in swaps():
+        if abs(swaps()[SWAPFILE][0] - size) < 64 * 1024 ** 2 or swaps()[SWAPFILE][1] > 0: return True
+        if run("swapoff", SWAPFILE).returncode != 0: return True       # in use: keep the size it has
+    if os.path.exists(SWAPFILE) and abs(os.path.getsize(SWAPFILE) - size) < 64 * 1024 ** 2:
+        os.chmod(SWAPFILE, 0o600)                   # the right size already: a fresh swap header is all it needs
+        if run("mkswap", SWAPFILE).returncode == 0: return True
+    try: os.remove(SWAPFILE)
+    except FileNotFoundError: pass
+    fd = os.open(SWAPFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        try: os.posix_fallocate(fd, 0, size)
+        except OSError:                                    # file systems without fallocate: write it out
+            os.ftruncate(fd, 0); block = b"\0" * (1 << 20)
+            for _ in range(size >> 20): os.write(fd, block)
+    finally:
+        os.close(fd)
+    if run("mkswap", SWAPFILE).returncode != 0:
+        os.remove(SWAPFILE); return False
+    log(f"made a {size // GIB} GB swap file on the startup drive")
+    return True
+
+def zram_active():
+    return any(n.startswith("/dev/zram") for n in swaps())
+
+def to_tiered():
+    size = target_size()
+    drop_fstab_entry()
+    if not ensure_swapfile(size): raise RuntimeError("the swap file could not be made")
+    _, rotational = root_disk()
+    if SWAPFILE not in swaps():
+        args = ["swapon", "--priority", "10"] + ([] if rotational else ["--discard=pages"]) + [SWAPFILE]
+        r = run(*args)
+        if r.returncode != 0 and "--discard=pages" in args:          # USB bridges without TRIM
+            r = run("swapon", "--priority", "10", SWAPFILE)
+        if r.returncode != 0: raise RuntimeError("the swap file could not be switched on: " + r.stderr.strip())
+    # compressed memory in front of it: a quarter of the RAM at most, the least-used pages go to the drive
+    zswap(compressor="zstd", zpool="zsmalloc", max_pool_percent=25, accept_threshold_percent=90, shrinker_enabled="Y")
+    zswap(enabled="Y")
+    sysctl("vm.swappiness", 60 if rotational else 100)
+    sysctl("vm.page-cluster", 3 if rotational else 0)
+    # the in-memory swap device is no longer needed (zswap would otherwise compress pages a second time)
+    if zram_active():
+        r = run("systemctl", "stop", "zramswap.service", timeout=300)
+        if zram_active():
+            for n in [n for n in swaps() if n.startswith("/dev/zram")]: run("swapoff", n, timeout=300)
+        if zram_active():
+            zswap(enabled="N")               # not enough room to bring it back now: the old layout until next start-up
+            log("compressed memory stays as it was until the next restart (memory is busy)")
+            return "tiered-later"
+    return "tiered"
+
+def to_ram(reason):
+    if SWAPFILE in swaps() or not zram_active():
+        r = run("systemctl", "start", "zramswap.service", timeout=120)
+        if r.returncode != 0: log("zram did not start: " + (r.stderr or "").strip()[-200:])
+    try: zswap(enabled="N")
+    except OSError: pass
+    sysctl("vm.swappiness", 150); sysctl("vm.page-cluster", 0)
+    if SWAPFILE in swaps():
+        if run("swapoff", SWAPFILE, timeout=600).returncode != 0:
+            log("the swap file is busy and stays on until the next restart")
+            return "ram-later"
+    drop_fstab_entry()
+    if reason in ("off", "encrypted") and os.path.exists(SWAPFILE):
+        try:
+            os.remove(SWAPFILE); log("removed the swap file from the startup drive")
+        except OSError: pass
+    return "ram"
+
+def apply():
+    mode, reason = decide()
+    try:
+        got = to_tiered() if mode == "tiered" else to_ram(reason)
+    except Exception as e:                     # whatever happens, the computer keeps its compressed memory
+        log(f"could not use the drive ({e}); compressed memory only")
+        got, reason = to_ram("error"), "error"
+    os.makedirs("/run", exist_ok=True)
+    with open(STATE + ".new", "w") as f: json.dump({"mode": got, "reason": reason, "time": time.time()}, f)
+    os.replace(STATE + ".new", STATE)
+    log(f"memory: {got}" + (f" ({reason})" if reason else ""))
+    return 0
+
+def status():
+    mi = meminfo(); sw = swaps()
+    try: st = json.load(open(STATE))
+    except (OSError, ValueError): st = {}
+    out = {"ram": mi.get("MemTotal", 0), "available": mi.get("MemAvailable", 0), "setting": setting(),
+           "mode": st.get("mode", ""), "reason": st.get("reason", ""),
+           "zswap": read(os.path.join(ZSWAP, "enabled")) == "Y",
+           "compressed_pool": mi.get("Zswap", 0), "compressed_holds": mi.get("Zswapped", 0)}
+    for n, (size, used) in sw.items():
+        if n.startswith("/dev/zram"):
+            mm = read(f"/sys/block/{os.path.basename(n)}/mm_stat").split()
+            out["zram"] = {"size": size, "used": used, "pool": int(mm[2]) if len(mm) > 2 else 0,
+                           "holds": int(mm[0]) if mm else 0}
+        elif n == SWAPFILE:
+            out["swapfile"] = {"size": size, "used": used}
+    if "swapfile" in out:   # what zswap keeps in RAM still counts as "used" in the file; show what is really on the drive
+        out["swapfile"]["on_drive"] = max(0, out["swapfile"]["used"] - out["compressed_holds"])
+    print(json.dumps(out)); return 0
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "status"
+    if cmd == "status": return status()
+    if os.geteuid() != 0: print("summit-memory: run as root", file=sys.stderr); return 1
+    if cmd == "apply": return apply()
+    if cmd == "ssd" and len(argv) > 2 and argv[2] in ("on", "off"):
+        os.makedirs(os.path.dirname(CONF), exist_ok=True)
+        with open(CONF + ".new", "w") as f: json.dump({"ssd": argv[2] == "on"}, f)
+        os.replace(CONF + ".new", CONF)
+        return apply()
+    print(__doc__); return 64
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

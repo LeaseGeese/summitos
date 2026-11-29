@@ -1,9 +1,9 @@
 summit-update-manifest 2
-build 20005
-signed 1795932261
+build 20100
+signed 1795936353
 branch summit-2
-a2282360cb6a5954c8dff6bc94a56f80a85ca18e902fa61fe744fc7cc78c7353 x  hooks/post-install.sh
-32eb0e9d9627770de09e818e0783a4c22dea735cf44c808538b8365352682539 x  hooks/user.sh
+7d376a1dae79b1d6ce44cb3072456de7db3704bd52e9126e6e7175c28f1d4ac8 x  hooks/post-install.sh
+934dccb52e88de5f49451ca2b745cabb9a909b2f3fac7d04e8471ee8b1bac76a x  hooks/user.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 -  overlay/etc/NetworkManager/conf.d/10-globally-managed-devices.conf
 8f23b3aae253663c2a36786d9f15667bed25cc7a741d6688c72a84117ffb87fb -  overlay/etc/NetworkManager/conf.d/zz-summit.conf
 3d987d05441eedf3c864c96f5dae8e6f5d9abc9763658c4c77d7af4054c31bf1 -  overlay/etc/X11/Xsession.d/85summit-fonts
@@ -66,7 +66,7 @@ a83667b8b12c9c19587548b3efe8d942958cf611ebdb0519d52494c73a71833f -  overlay/etc/
 73c9cfa062cadfa240d2a01818aad2d521cda2764fbb385ed955928a6ad80d68 -  overlay/etc/skel/.config/redshift.conf
 e1a217cec0dfcecee2c728da7f1108ebe185602951581c1d2154e2cfc02dfe83 -  overlay/etc/skel/.config/xfce4/panel/launcher-10/summit-control-center.desktop
 60ef25da407e832eac716889c722f595761406e71c4a66434c324c90493dd80c -  overlay/etc/skel/.config/xfce4/panel/launcher-6/summit-spotlight.desktop
-4a328a94859d4de73845d65324951ba10ed03a95f490fc5640500c196de505e4 -  overlay/etc/skel/.config/xfce4/panel/whiskermenu-1.rc
+eec1bff0260b440c613ada5e39456dbed5bfa3e9d2285333b4b97ae52ba89426 -  overlay/etc/skel/.config/xfce4/panel/whiskermenu-1.rc
 594196678544faabf3da1443c4dfbf76c539cf86e31715b07d68eb09ed93accc -  overlay/etc/skel/.xscreensaver
 dfcd0459c458ba4cc9437a47917c58120ec3c2f69696ed74558f7d24c9a1b51b -  overlay/etc/ssh/sshd_config.d/50-summit.conf
 79b27a39d1be1af4ecacf2e8162ff69482b5402423a846ccd974995b013d42f1 -  overlay/etc/summit/update-keys/summit-2026.pem
@@ -82,6 +82,7 @@ fd5d32feb2d3562582258990ecfca9b88376957e512d5caac72ad89fc78d2df4 l  overlay/etc/
 2cd87556eb6b765fe0d10bcd756ea22cc05c2d05009210ba955fee8acaf78c2b -  overlay/etc/systemd/system/summit-encrypt-recover.service
 f6a0595fb95c657fb72d0171fb4ccf31d92dd099567baba8e19874a9afc49c99 -  overlay/etc/systemd/system/summit-encrypt-watch.service
 17d9f9277b97d9da23a39b1cb2b51f5df7d87238ee140bebd4e13258db927fef -  overlay/etc/systemd/system/summit-firewall.service
+cc774b77247c28104cf9af22cd44ea574212351446448cf10cc17287f74b8435 -  overlay/etc/systemd/system/summit-memory.service
 43de3beb48874f15cbdedab1550b89b2efba1402279a9957da6732df5c048b11 -  overlay/etc/systemd/system/summit-tune.service
 1a8837bdafc3535fcd8903d258c009afbf53d0ff5032ea2ea0b84ff7397de9fd -  overlay/etc/systemd/system/summit-update-install.service
 5871aeefa9c9b57ec5cebe2c9a1fa8d46a3ca91918d8ab3321db85e4c165ef40 -  overlay/etc/systemd/system/summit-update-now.service
@@ -106,6 +107,7 @@ b41228695352c6966d9ef9d34f16615d6c0752c7f5328846631b3dbfd898889c -  overlay/etc/
 f778828320b7bb147b5db7cecadb90e02c95d1eef67d2821a6db8b2ac355d189 -  overlay/etc/xdg/autostart/summit-disk-health.desktop
 94283453abf563b799c4aed658cdb872b64b9e3c36f223816e9cc559f298c70d -  overlay/etc/xdg/autostart/summit-gestures.desktop
 9739515cb5d50f2751aabad401b9d2e28fa50585fdbd1d40fc5b7ab49c7c707b -  overlay/etc/xdg/autostart/summit-live-setup.desktop
+e4f7922fa2cf7a9ed09fc6f5c686616f8c202784fca0583a6ea7934d905cbecf -  overlay/etc/xdg/autostart/summit-menubar-keeper.desktop
 83d00ebf8700db74b982a050ce8fa7d73d22add0a8aea7676f497766c813e489 -  overlay/etc/xdg/autostart/summit-nightshift.desktop
 20da900c5641eda9dbaf0d8c73ab45ff8dc2bae3169799bd6979a8f135a4dcc5 -  overlay/etc/xdg/autostart/summit-picom.desktop
 80e95ab87e115aa07dd15faa4fd25032b5b53ad40926b2814f1fe59eee174941 -  overlay/etc/xdg/autostart/summit-polkit-agent.desktop
@@ -127,9 +129,9 @@ aedbf7217143b94cb926b4bc9bd6262275423a0c82b73f656065bf90dc26fa0e -  overlay/usr/
 e30c8e83e74f5173d379596ddf3691549fb8a5a6022462b90008915ae06a659b -  overlay/usr/lib/modules/6.12.118+deb13-amd64/updates/summit/wl.ko.xz
 49c62d0ffb701ca3faa2160d091cd05702d9e0fd92304f2149baaff3a4348c54 -  overlay/usr/lib/x86_64-linux-gnu/gtk-3.0/modules/libsummit-gtk-module.so
 61400f2b7c4d323da7cd20ea2c0e9ece739cb0c2b3882c32a7052db2f24ded75 x  overlay/usr/local/bin/summit-airplay
-665444fe60913d578ac5453b8b34275200fe0ab8a3c41b16a5b6f1cf0bb9ddbd x  overlay/usr/local/bin/summit-appearance
+01403e56dba09fe4e5f93551cbfc6ee4668464fcc7d6509b68ab6f1c7ff1e9ed x  overlay/usr/local/bin/summit-appearance
 35d7fa7544fa515020a2b0851b0e30613d046b72733711072a57ddb8cc588640 x  overlay/usr/local/bin/summit-appearance-watch
-bcc9f2c0cd4c9b3bd9d15c8d729c9b7270ed53c8908a15b397b06115907fd1fe x  overlay/usr/local/bin/summit-appstore
+04edde89196bcecb0437bb04985ae21f97ff19802c8200da8b97f4700e5abd47 x  overlay/usr/local/bin/summit-appstore
 37f4dd7aae75607c852d04d5d95bbaba120115dfa43ce16ef845feea4f3362e7 x  overlay/usr/local/bin/summit-compositor
 bb83bdc3846cca501c4abef54950e6ae7fb49f60acf850f52baf64ce42c6c371 x  overlay/usr/local/bin/summit-connect
 fa1cbc3284bf3432a71538c5a3db8d7c9dd3ab5b41dd8631412ace8728b51274 x  overlay/usr/local/bin/summit-connect-agent
@@ -143,12 +145,13 @@ e3102009be203979fee6b38ed47b3c5bc58919f13511ca40be426a2300a14f99 x  overlay/usr/
 bba2f160d5546db462007f2b72660c98c25335b88727e1147c2d5b1b0a33bfc3 x  overlay/usr/local/bin/summit-keep
 8faac96340e1b86f6ea1eb513f1d84f4df4f8123e2b4a2b8182033c40c2a82e7 x  overlay/usr/local/bin/summit-launchpad
 08b36be820ea794c38bf121060c8c6106f1f5df783d4e55cf20a0bb448f65fbd x  overlay/usr/local/bin/summit-live-setup
+ee919485603fdb5ca35590852954b3967fc8f1bfdb66fa1d2b70dd6a15d7c679 x  overlay/usr/local/bin/summit-menubar-keeper
 aa57d9906d9a5958913f94e44377be1931caee600559d9ea73578cc88d5d8256 x  overlay/usr/local/bin/summit-settings
-7f4b4183a19b2c95ccfd159297f82126b7c1d3ea9cd61db3908662999ce69901 x  overlay/usr/local/bin/summit-shell
+efa0523a458e717b4088eb184912e6c63145fbe8fe9d87c1b6e7e2813c1e6309 x  overlay/usr/local/bin/summit-shell
 ed52ccb587e8b15d61407e9b120f70077a0febedb855310a190fcc67d6e32550 x  overlay/usr/local/bin/summit-shell-ctl
 cd4c19c7ce3701fa2b6a4fb9cb9c8c83c7949f3366b42eb5ed09d9c4ee49310c x  overlay/usr/local/bin/summit-spotlight
-392cf770cacae87f1296ad387747aab01937c92f4413b908cfdb6bbd238d25a7 x  overlay/usr/local/bin/summit-transition
-b2bee526f85891642e1a25a16f1d4958291e5804b0f5821b5ca3d0516db7c8a0 x  overlay/usr/local/bin/summit-update-session
+8cabae9d0e9876eea1eeafad4dabd45cb9249501441ebe1507375d71aa821bd8 x  overlay/usr/local/bin/summit-transition
+0baa37cfabffb05c9fea357f98063ed5ff2ae24333c6584cdb66ccf0cefc6b67 x  overlay/usr/local/bin/summit-update-session
 5bf7b3e9d95706a98bb55d8cd79f65e057af0834308e053bf535957c2c5781d8 x  overlay/usr/local/bin/summit-window-buttons
 01c99a6b57fd95119fee52e5f3172eda2e065374806542830cde3ca553686bfe x  overlay/usr/local/lib/summitos/appstore-helper
 4c5e3218a888dd1e72bdef843ef2a3cef34eb42e1a16df45ac64245691c122e9 x  overlay/usr/local/lib/summitos/bluetooth-setup
@@ -160,20 +163,22 @@ ce795bc5e0c2024fb413dc6c885d7aefd6f9141d09ca72587fa503763e28caae -  overlay/usr/
 b13b638688c18713d6a0d1aa119230b89384ad23e6b3d945f60ecc126c1a56e4 x  overlay/usr/local/lib/summitos/picom
 83767cc9775733b6335257b38e01e28c1a66c67bec4204b5ac01fdd1fbc8ae51 x  overlay/usr/local/lib/summitos/root-is-rotational
 bc65e6ad8070f4617a77a0d2d7f258f39ed9645b3ca68c898ad953b04fd116c1 x  overlay/usr/local/lib/summitos/screen-check
-0cb215424d504642c4ed67f1b065910307f917dde356170b9e751356317a5b55 x  overlay/usr/local/lib/summitos/summit-settings.py
+00c444c0f536830821a38fdd5188d0f535889aad815876c8611fe3f59244f99f x  overlay/usr/local/lib/summitos/summit-settings.py
 ca302f0f9c56b1266dcd7d4735d0e0a737dc82eab7b64f7132fe0db1812b3fee x  overlay/usr/local/lib/summitos/summit-wm-helper
 0837bce8e7cd21ebaffd517ae61d92fcf8cd18650976a0a74ab6b41cab62dcdc -  overlay/usr/local/lib/summitos/summit_bluetooth.py
 75e36b1a1ac973ebb59cf91366e80a49214b9ea2637530ab0e7f667c9068cbbb -  overlay/usr/local/lib/summitos/summit_device.py
 edd8c2a004118f7970eac50bb7c723465e36540eb1d29fe46da34d7db8641e9d -  overlay/usr/local/lib/summitos/summit_dockhandle.py
-41612aa50b400015404e4595c4045e445481e05985aaba5d69680e1236ab1f55 -  overlay/usr/local/lib/summitos/summit_look.py
+b3be451be1bb34a6545a9cea90f248e9eba7b1dda47fc1618665068929d20b03 -  overlay/usr/local/lib/summitos/summit_look.py
+4ccce97637db799200ef8a6c613368b664b0e45374d6d2a97de636c54b254fa7 -  overlay/usr/local/lib/summitos/summit_you.py
 cf9eb6350eadd118ea7b4b436862eb8a68d8358d7ddd5e18ceee5bff5382e219 x  overlay/usr/local/libexec/summit-connect-helper
 66bb408a32478705c387d9be56769a71f0aa233270b57db4bb607b708e6add1b x  overlay/usr/local/libexec/summit-firewall-helper
-3aab353602926c524b6efc70cff1a520beb4f0b932c58ac1c307a8d030a3958c x  overlay/usr/local/libexec/summit-security-helper
+b4f4c974656922bc5bff4858176b9bc6c084f2f9a21c13b0aa46711ebeee6a2c x  overlay/usr/local/libexec/summit-security-helper
 a8d637d25792339f011fc6391bef9da912534206574df9baaddcc1aecb21b19e x  overlay/usr/local/libexec/summit-storage-helper
 eca4e7970c75ec19c3485e436a980b58b77112477af543ef352ff93c0d2d6cd2 x  overlay/usr/local/sbin/summit-efi-sync
-8b2719aa0a28d8cb1ffc2e4b768b4422b0ef5eb31b2155306f6d533b6e57af35 x  overlay/usr/local/sbin/summit-encrypt-home
+f46f8626ac466b64cb9dd7af4474a607391ee8f5cc76ac90ca6c055e880f4df9 x  overlay/usr/local/sbin/summit-encrypt-home
 7651542bee5c07f4a2f6ad07c42502c8a8bed0d7b34105fc7e3b566daabfa481 x  overlay/usr/local/sbin/summit-firewall
 83e3a5d49919fb47ac313924fe0d9198c62aea67eedd8ae1b5970503c2fbbe79 x  overlay/usr/local/sbin/summit-kernel
+a7818a8d5a5473755203deede1fb57b6b1655931ec01e7519f05f7486b6b1625 x  overlay/usr/local/sbin/summit-memory
 7441c5fd90fce5dbe4dc68276020ebe2aa09ca4868a739d40e10befbf1733410 x  overlay/usr/local/sbin/summit-tune
 c05cb12b32b7a8136350413d19042cc09a268036c1f9ea2d65fe03ec36248e08 x  overlay/usr/local/sbin/summit-update
 19c1e61819f6772822fca2e8270ea84fe90ad17f4e0e9074fbe5b77588ed33c2 -  overlay/usr/share/applications/atril.desktop
@@ -207,6 +212,7 @@ da5904f9cde8f34c6d5c51f6a9a78b879dd8e008292bdffe189bb3a8af2648e6 -  overlay/usr/
 09dd10878e16869f470f787fe69a7d534d02d63dffcc098184ac9ebee1b908b8 -  overlay/usr/share/applications/summit-icloud.desktop
 80bd7e5fea6bdd4f8415097670fc305184d5ebf9084680247a68ee916c221a77 -  overlay/usr/share/applications/summit-install.desktop
 f73f45644f7d88a8fce6383eaae765e080b74d62bf9cce4bcd2d90b140278d44 -  overlay/usr/share/applications/summit-launchpad.desktop
+f62a55cab53271e45bbba34ddedbcd22c2247b5fd14a7ea9a5efd89b1bf0a70f -  overlay/usr/share/applications/summit-menubar.desktop
 fda79dd79d2113648c007e055bd479039dd769305d7419b3609e8d0673f25f72 -  overlay/usr/share/applications/summit-settings.desktop
 60ef25da407e832eac716889c722f595761406e71c4a66434c324c90493dd80c -  overlay/usr/share/applications/summit-spotlight.desktop
 2a6789d3c62c70067822f6a4a5e6fd46011d6df8de2ca02170b488fccd1cedc1 -  overlay/usr/share/applications/thunar-bulk-rename.desktop
@@ -372,8 +378,8 @@ a88e7c9c7f9e7dec80e8e578326cb3a75723575a79d6e532950902cc5e57e87c -  overlay/usr/
 983536f41007289d7c7d09492cda13f9930fbe29ba259899725a10cd1f900362 -  overlay/usr/share/icons/hicolor/symbolic/apps/summit-airplay-symbolic.svg
 f7624f4c41e3d367d40a3612fec3a82a46403d943bb93955a56978658d9ae4d0 -  overlay/usr/share/icons/hicolor/symbolic/apps/summit-dark-mode-symbolic.svg
 cc966806e9fb837c8712000200d37940b8f7f0edc0d9eb5774b0aa1170110ddf -  overlay/usr/share/pixmaps/summitos.png
-4ec03a9a5ff37c3ffe01808867d3985615dfec898835ae511bb5d297d72977cd -  overlay/usr/share/plank/themes/Summit-Dark/dock.theme
-edc265f8e67e86c07b00ebfbdaf4a06e177f8b5facb9ee72455a3e023d26a529 -  overlay/usr/share/plank/themes/Summit-Light/dock.theme
+49d251b7c68a1ef994d0526c927c2e1fb77742c9180ca54ccb349a4b464d01ac -  overlay/usr/share/plank/themes/Summit-Dark/dock.theme
+5e8b155b3b003c076c31bfdfbb3a3b05bca51b0e921d208bfa976b763104ee8b -  overlay/usr/share/plank/themes/Summit-Light/dock.theme
 8c1702cd7caa0cf5fcd629c3cab7f895698061054aa8c49062a4a5604eb9f83f -  overlay/usr/share/plymouth/themes/summit/box.png
 0a24f28ff16d192f487fd606de6c85f675ac132aec6663d9b9e804bcabe7d99c -  overlay/usr/share/plymouth/themes/summit/bullet.png
 a497a44745f8af07c1e83b138ed0e727c6f6ef6dd1f2deb1c316b0edd1204e16 -  overlay/usr/share/plymouth/themes/summit/entry.png
@@ -580,4 +586,4 @@ a30e4d72051b8db7c82ae8624a40467afb1d4fd8d941050909b92f879b3bf64c -  overlay/usr/
 a30e4d72051b8db7c82ae8624a40467afb1d4fd8d941050909b92f879b3bf64c -  overlay/usr/share/themes/Summit/xfwm4/top-right-inactive.png
 db04eadb04075e194ee37378e31bf2147fa514bf09ac93516d0f7c7209832ff5 -  overlay/usr/share/xdg-desktop-portal/xfce-portals.conf
 3bf57de51874672d2e2ea492193ec410a113e7d24ac0b8a716b3b833262a33a2 -  removed.txt
-e1b0d6005fe26082f2bb00126de8409140332de014b0a8394923fd485935409f -  update.json
+f72e622ac7633b6301e39ccd318b34bab638d57c2c846fd31b5d16a26a8aa85e -  update.json

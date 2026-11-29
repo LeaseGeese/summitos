@@ -25,7 +25,14 @@ import cairo
 MIN_HOLD_MS = int(os.environ.get("SUMMIT_TRANSITION_HOLD", "120"))
 MAX_HOLD_MS = int(os.environ.get("SUMMIT_TRANSITION_MAX", "2500"))   # never freeze the screen longer than this
 STABLE_MS = int(os.environ.get("SUMMIT_TRANSITION_STABLE", "250"))   # settled once nothing changed for this long
-FADE_MS = int(os.environ.get("SUMMIT_TRANSITION_FADE", "260"))
+def fade_ms():
+    """How long the fade takes, from the motion pace in Settings → Personalize (Calm, Balanced, Brisk, Reduced)."""
+    if os.environ.get("SUMMIT_TRANSITION_FADE"): return int(os.environ["SUMMIT_TRANSITION_FADE"])
+    try:
+        import json
+        with open(os.path.expanduser("~/.config/summit/appearance.json")) as f: m = json.load(f).get("motion", "balanced")
+    except (OSError, ValueError): m = "balanced"
+    return {"calm": 560, "balanced": 440, "brisk": 320, "reduced": 220}.get(m, 440)
 POLL_MS = 60
 LOG = os.environ.get("SUMMIT_TRANSITION_LOG")       # for testing: when each phase happened
 CLASSES = {"panel": "xfce4-panel.Xfce4-panel", "dock": "plank.Plank", "desktop": "xfdesktop.Xfdesktop"}
@@ -146,16 +153,20 @@ class Crossfade:
         done = all(self.watch.repainted(e) for e in self.expect) and self.watch.stable_ms() >= STABLE_MS
         if (held >= MIN_HOLD_MS and done) or held >= MAX_HOLD_MS:
             log("settled" if done else "timeout")
-            self.state = "fading"; self.t0 = time.monotonic(); log("fade")
-            GLib.timeout_add(16, self._fade)
+            self.state = "fading"; self.t0 = None; self.fade = fade_ms(); log("fade")
+            # in step with the screen's own frames (a plain timer drifts against them and stutters)
+            if self.win is not None: self.win.add_tick_callback(self._fade)
+            else: self._finish()
             return False
         return True
 
-    def _fade(self):
-        t = (time.monotonic() - self.t0) * 1000 / max(FADE_MS, 1)
+    def _fade(self, _w, clock):
+        now = clock.get_frame_time() / 1e6
+        if self.t0 is None: self.t0 = now
+        t = (now - self.t0) * 1000 / max(self.fade, 1)
         if t >= 1:
-            self._finish(); return False
-        e = 1 - (1 - t) ** 3                    # ease out
+            GLib.idle_add(self._finish); return False
+        e = t * t * t * (t * (6 * t - 15) + 10)    # smootherstep: eases in and out, no jump at either end
         self.win.set_opacity(max(0.0, 1 - e))
         return True
 

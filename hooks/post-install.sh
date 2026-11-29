@@ -78,6 +78,12 @@ systemctl enable apparmor.service >/dev/null 2>&1 && systemctl start apparmor.se
 # ---------------------------------------------------------------- 2.0.5
 # "About This iMac" becomes "About This Mac" or "About This Computer" on other computers
 [ "${SUMMIT_LIVE:-0}" = 1 ] || python3 /usr/local/lib/summitos/device-names >/dev/null 2>&1 || true
+# ---------------------------------------------------------------- 2.1.0: memory
+# compressed memory first, then the SSD for what is used least (summit-memory, from the next start-up on; this
+# update asks for a restart). zram still starts first at every boot and is the fallback whenever the drive can't
+# be used, so going back to an older update keeps compressed memory working.
+systemctl daemon-reload >/dev/null 2>&1 || true
+systemctl enable summit-memory.service >/dev/null 2>&1 || true
 # make sure the drive starts on a Mac through the generic "EFI Boot" path (fixes 1.0–1.21 installs)
 [ "${SUMMIT_LIVE:-0}" = 1 ] || /usr/local/sbin/summit-efi-sync || true
 exit 0

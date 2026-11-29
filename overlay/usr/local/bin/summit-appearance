@@ -11,7 +11,8 @@
 Keys: accent (blue purple pink orange yellow green silver), mode (light dark auto),
       wallpaper (spectrum, accent, a colour name, or a file path), glass (on reduced off),
       dock_size (32-80), dock_zoom (true/false), dock_autohide (true/false),
-      text (small default large larger)
+      text (small default large larger), motion (calm balanced brisk reduced),
+      accent_follow (true/false: the accent follows the wallpaper's colour)
 """
 import json, os, re, subprocess, sys, datetime, shutil, socket
 
@@ -21,7 +22,8 @@ STATE = os.path.join(CFG_DIR, "appearance.json")
 WALLS = "/usr/share/backgrounds/summitos"
 
 DEFAULTS = {"accent": "blue", "mode": "light", "wallpaper": "summit", "glass": "on",
-            "dock_size": 52, "dock_zoom": True, "dock_autohide": False, "text": "default"}
+            "dock_size": 52, "dock_zoom": True, "dock_autohide": False, "text": "default",
+            "motion": "balanced", "accent_follow": False}
 TEXT = {"small": 9, "default": 10, "large": 11.5, "larger": 13}
 
 #            Orchis name      Papirus folder  light accent  dark accent   text on accent
@@ -47,6 +49,7 @@ def load():
     if s["mode"] not in ("light", "dark", "auto"): s["mode"] = "light"
     if s["glass"] not in ("on", "reduced", "off"): s["glass"] = "on"
     if s.get("text") not in TEXT: s["text"] = "default"
+    if s.get("motion") not in ("calm", "balanced", "brisk", "reduced"): s["motion"] = "balanced"
     return s
 
 def save(s):
@@ -64,10 +67,79 @@ def is_dark(s, now=None):
 
 def wallpaper_path(s, dark):
     w = s.get("wallpaper") or "summit"
-    if os.path.isabs(w) and os.path.exists(w): return w
+    if os.path.isabs(w) and os.path.exists(w): return night_version(w) if dark else w
     name = s["accent"] if w == "accent" else w
     p = f"{WALLS}/summit-{name}-{'dark' if dark else 'light'}.jpg"
     return p if os.path.exists(p) else f"{WALLS}/summit-summit-{'dark' if dark else 'light'}.jpg"
+
+# ---------------------------------------------------------------- your own pictures
+NIGHT_DIR = os.path.join(HOME, ".local", "share", "summit", "night")
+
+def night_version(path):
+    """Your own photo for Dark mode: the same picture at dusk (darker, a little cooler and calmer, softly
+    vignetted), so it changes with the rest of the screen the way Summit's own wallpapers do. Made once."""
+    try:
+        import hashlib
+        st = os.stat(path)
+        key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}|1".encode()).hexdigest()[:16]
+        out = os.path.join(NIGHT_DIR, key + ".jpg")
+        if os.path.exists(out): return out
+        import gi
+        gi.require_version("GdkPixbuf", "2.0"); gi.require_version("Gdk", "3.0")
+        from gi.repository import GdkPixbuf, Gdk
+        import cairo
+        pb = GdkPixbuf.Pixbuf.new_from_file(path)
+        pb = pb.apply_embedded_orientation() or pb
+        w, h = pb.get_width(), pb.get_height()
+        if w > 2560:
+            h = int(h * 2560 / w); w = 2560
+            pb = pb.scale_simple(w, h, GdkPixbuf.InterpType.HYPER)
+        surf = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h); cr = cairo.Context(surf)
+        Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0); cr.paint()
+        cr.set_operator(cairo.OPERATOR_HSL_SATURATION); cr.set_source_rgba(0.5, 0.5, 0.5, 0.28); cr.paint()   # calmer colours
+        cr.set_operator(cairo.OPERATOR_MULTIPLY); cr.set_source_rgb(0.47, 0.51, 0.63); cr.paint()             # dusk
+        cr.set_operator(cairo.OPERATOR_OVER)
+        g = cairo.RadialGradient(w / 2, h * 0.45, min(w, h) * 0.30, w / 2, h * 0.5, max(w, h) * 0.78)
+        g.add_color_stop_rgba(0, 0, 0, 0, 0); g.add_color_stop_rgba(1, 0, 0, 0.03, 0.34)
+        cr.set_source(g); cr.paint()
+        surf.flush()
+        os.makedirs(NIGHT_DIR, exist_ok=True)
+        Gdk.pixbuf_get_from_surface(surf, 0, 0, w, h).savev(out + ".tmp", "jpeg", ["quality"], ["90"])
+        os.replace(out + ".tmp", out)
+        for old in sorted((os.path.join(NIGHT_DIR, f) for f in os.listdir(NIGHT_DIR)), key=os.path.getmtime)[:-6]:
+            os.remove(old)                                     # keep the last few pictures' night versions
+        return out
+    except Exception as e:
+        print("night version:", e, file=sys.stderr)
+        return path
+
+ACCENT_HUES = {"orange": 28, "yellow": 48, "green": 140, "blue": 212, "purple": 278, "pink": 335}
+
+def wallpaper_accent(path):
+    """The Summit colour that suits a picture: whichever colour its lively parts show most. The sky counts for
+    less than the land, so red rocks under a blue sky come out orange. Grey pictures get silver."""
+    try:
+        import colorsys, gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 64, 64, False)
+        px, n, rs, W, H = pb.get_pixels(), pb.get_n_channels(), pb.get_rowstride(), pb.get_width(), pb.get_height()
+        votes = dict.fromkeys(ACCENT_HUES, 0.0); total = 0.0
+        for y in range(H):
+            weight = 0.45 if y < H * 0.35 else 1.0
+            for x in range(W):
+                i = y * rs + x * n
+                hh, ss, vv = colorsys.rgb_to_hsv(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255)
+                if vv < 0.15: continue
+                wgt = ss * ss * vv * weight; total += wgt
+                hue = hh * 360
+                near = min(ACCENT_HUES, key=lambda a: min(abs(hue - ACCENT_HUES[a]), 360 - abs(hue - ACCENT_HUES[a])))
+                votes[near] += wgt
+        if total / (W * H) < 0.02: return "silver"
+        return max(votes, key=votes.get)
+    except Exception as e:
+        print("wallpaper accent:", e, file=sys.stderr)
+        return None
 
 # ---------------------------------------------------------------- helpers
 def run(*a):
@@ -270,6 +342,151 @@ def transition_end(p):
         p.stdin.write(b"go\n"); p.stdin.close()
     except OSError: pass
 
+# ---------------------------------------------------------------- motion
+# How things move. Every movement eases in and settles softly, with no jump at the start: the old opening curve
+# covered half its distance in the first tenth of its time, which is what made windows look sped up. Calm,
+# Balanced and Brisk change only the pace; Reduced swaps movement for short fades (for anyone who gets
+# motion-sick, and for slower graphics).
+MOTION = {"calm": 1.3, "balanced": 1.0, "brisk": 0.72, "reduced": 1.0}
+SETTLE = "cubic-bezier(0.25, 0.46, 0.35, 1.0)"    # arriving: an even glide that slows smoothly to rest
+TRAVEL = "cubic-bezier(0.45, 0.0, 0.25, 1.0)"     # going somewhere (minimise): gentle start, long soft landing
+LEAVE = "cubic-bezier(0.40, 0.0, 0.60, 1.0)"      # leaving: smooth at both ends, never a sudden stop
+FADE_IN = "cubic-bezier(0.30, 0.0, 0.30, 1.0)"
+FADE_OUT = "cubic-bezier(0.40, 0.0, 0.70, 1.0)"
+
+def motion_block(motion, menus):
+    """picom 12 animation rules for the chosen pace."""
+    k = MOTION.get(motion, 1.0)
+    d = lambda sec: f"{sec * k:.3f}"
+    if motion == "reduced":
+        fade = lambda match: f"""  {{ match = "{match}";
+     animations = (
+       {{ triggers = [ "open", "show" ];  opacity = {{ curve = "{FADE_IN}"; duration = 0.16; start = 0; end = "window-raw-opacity"; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }},
+       {{ triggers = [ "close", "hide" ]; opacity = {{ curve = "{FADE_OUT}"; duration = 0.12; start = "window-raw-opacity-before"; end = 0; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }}
+     ); }},"""
+        return "  # Reduced motion: things appear and disappear with a short fade, nothing moves or grows\n" + "\n".join(fade(m) for m in (
+            f"window_type = 'normal' || window_type = 'dialog' || window_type = 'utility' || {menus} || window_type = 'notification'",
+            "class_g = 'Summit-shell' || class_g = 'Summit-control-center'"))
+    return f"""  # motion, macOS style and all on the GPU: windows open and close with an unhurried scale and fade,
+  # minimise glides down into the Dock, menus fade, Launchpad zooms. The menu bar, Dock and desktop never move.
+  {{ match = "window_type = 'normal' || window_type = 'dialog' || window_type = 'utility'";
+     animations = (
+       # open: grows from 94% while fading in, gliding to rest over almost half a second
+       {{ triggers = [ "open" ];
+          p = {{ curve = "{SETTLE}"; duration = {d(0.46)}; start = 1; end = 0; }};
+          scale-x = "1 - 0.06 * p"; scale-y = "1 - 0.06 * p";
+          offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";
+          opacity = {{ curve = "{FADE_IN}"; duration = {d(0.30)}; start = 0; end = "window-raw-opacity"; }};
+          # the frosted backdrop and the shadow cannot shrink with the window, so they stay out until it has
+          # nearly reached full size; otherwise a full-size outline shows before the window itself
+          blur-opacity = "opacity * (1 - p) * (1 - p) * (1 - p)"; shadow-opacity = "opacity * (1 - p) * (1 - p)";
+          shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; }},
+       # close: eases away to 95% and fades, smooth to the very last frame
+       {{ triggers = [ "close" ];
+          p = {{ curve = "{LEAVE}"; duration = {d(0.30)}; start = 0; end = 1; }};
+          scale-x = "1 - 0.05 * p"; scale-y = "1 - 0.05 * p";
+          offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";
+          opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.28)}; start = "window-raw-opacity-before"; end = 0; }};
+          blur-opacity = "opacity * (1 - p) * (1 - p) * (1 - p)"; shadow-opacity = "opacity * (1 - p) * (1 - p)";
+          shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; }},
+       # minimise: glides down into the Dock (bottom centre of the screen) while fading, and back out again
+       {{ triggers = [ "hide" ];
+          p = {{ curve = "{TRAVEL}"; duration = {d(0.52)}; start = 0; end = 1; }};
+          scale-x = "1 - 0.88 * p"; scale-y = "1 - 0.92 * p";
+          offset-x = "p * (window-monitor-x + window-monitor-width / 2 - window-x - window-width * 0.06)";
+          offset-y = "p * (window-monitor-y + window-monitor-height - 36 - window-y - window-height * 0.04)";
+          opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.52)}; start = "window-raw-opacity-before"; end = 0; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity";
+          shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; }},
+       {{ triggers = [ "show" ];
+          p = {{ curve = "{SETTLE}"; duration = {d(0.50)}; start = 1; end = 0; }};
+          scale-x = "1 - 0.88 * p"; scale-y = "1 - 0.92 * p";
+          offset-x = "p * (window-monitor-x + window-monitor-width / 2 - window-x - window-width * 0.06)";
+          offset-y = "p * (window-monitor-y + window-monitor-height - 36 - window-y - window-height * 0.04)";
+          opacity = {{ curve = "{FADE_IN}"; duration = {d(0.40)}; start = 0; end = "window-raw-opacity"; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity";
+          shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; }}
+     ); }},
+  {{ match = "({menus} || window_type = 'notification') && class_g != 'Summit-transition'";
+     animations = (
+       {{ triggers = [ "open", "show" ];
+          opacity = {{ curve = "{FADE_IN}"; duration = {d(0.20)}; start = 0; end = "window-raw-opacity"; }};
+          p = {{ curve = "{SETTLE}"; duration = {d(0.24)}; start = 1; end = 0; }};
+          scale-x = "1 - 0.03 * p"; scale-y = "1 - 0.03 * p";
+          offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }},
+       {{ triggers = [ "close", "hide" ];
+          opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.16)}; start = "window-raw-opacity-before"; end = 0; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }}
+     ); }},
+  # Launchpad zooms in from slightly larger than the screen and back out
+  {{ match = "class_g = 'Summit-shell' && name = 'Launchpad'";
+     animations = (
+       {{ triggers = [ "open", "show" ];
+          p = {{ curve = "{SETTLE}"; duration = {d(0.42)}; start = 1; end = 0; }};
+          scale-x = "1 + 0.05 * p"; scale-y = "1 + 0.05 * p";
+          offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";
+          opacity = {{ curve = "{FADE_IN}"; duration = {d(0.32)}; start = 0; end = "window-raw-opacity"; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }},
+       {{ triggers = [ "close", "hide" ];
+          p = {{ curve = "{LEAVE}"; duration = {d(0.32)}; start = 0; end = 1; }};
+          scale-x = "1 + 0.04 * p"; scale-y = "1 + 0.04 * p";
+          offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";
+          opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.30)}; start = "window-raw-opacity-before"; end = 0; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }}
+     ); }},
+  # Spotlight settles in place (it must never use the minimise-to-dock motion when it hides); so does the hello
+  {{ match = "class_g = 'Summit-shell' && (name = 'Spotlight' || name = 'Hello')";
+     animations = (
+       {{ triggers = [ "open", "show" ];
+          p = {{ curve = "{SETTLE}"; duration = {d(0.28)}; start = 1; end = 0; }};
+          scale-x = "1 - 0.03 * p"; scale-y = "1 - 0.03 * p";
+          offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";
+          opacity = {{ curve = "{FADE_IN}"; duration = {d(0.22)}; start = 0; end = "window-raw-opacity"; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }},
+       {{ triggers = [ "close", "hide" ];
+          opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.18)}; start = "window-raw-opacity-before"; end = 0; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }}
+     ); }},
+  # Control Center drops down from the menu bar and lifts back up
+  {{ match = "class_g = 'Summit-control-center'";
+     animations = (
+       {{ triggers = [ "open", "show" ];
+          opacity = {{ curve = "{FADE_IN}"; duration = {d(0.24)}; start = 0; end = "window-raw-opacity"; }};
+          offset-y = {{ curve = "{SETTLE}"; duration = {d(0.32)}; start = -18; end = 0; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; shadow-offset-y = "offset-y"; }},
+       {{ triggers = [ "close", "hide" ];
+          opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.20)}; start = "window-raw-opacity-before"; end = 0; }};
+          offset-y = {{ curve = "{LEAVE}"; duration = {d(0.22)}; start = 0; end = -12; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; shadow-offset-y = "offset-y"; }}
+     ); }},
+  # notifications slide in from the right edge and slide back out
+  {{ match = "window_type = 'notification' && class_g != 'Summit-transition'";
+     animations = (
+       {{ triggers = [ "open", "show" ];
+          opacity = {{ curve = "{FADE_IN}"; duration = {d(0.30)}; start = 0; end = "window-raw-opacity"; }};
+          offset-x = {{ curve = "{SETTLE}"; duration = {d(0.40)}; start = 56; end = 0; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; shadow-offset-x = "offset-x"; }},
+       {{ triggers = [ "close", "hide" ];
+          opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.24)}; start = "window-raw-opacity-before"; end = 0; }};
+          offset-x = {{ curve = "{LEAVE}"; duration = {d(0.26)}; start = 0; end = 40; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; shadow-offset-x = "offset-x"; }}
+     ); }},
+  # the full-screen bar (traffic lights) slides down from the top edge
+  {{ match = "class_g = 'Summit-shell' && name = 'Full Screen Bar'";
+     animations = (
+       {{ triggers = [ "open", "show" ];
+          opacity = {{ curve = "{FADE_IN}"; duration = {d(0.18)}; start = 0; end = "window-raw-opacity"; }};
+          offset-y = {{ curve = "{SETTLE}"; duration = {d(0.24)}; start = -30; end = 0; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }},
+       {{ triggers = [ "close", "hide" ];
+          opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.14)}; start = "window-raw-opacity-before"; end = 0; }};
+          offset-y = {{ curve = "{LEAVE}"; duration = {d(0.16)}; start = 0; end = -24; }};
+          blur-opacity = "opacity"; shadow-opacity = "opacity"; }}
+     ); }},"""
+
 def write_files(s, home=HOME):
     dark = is_dark(s)
     acc = ACCENTS[s["accent"]]
@@ -366,6 +583,12 @@ button.summit-tile:focus {{ box-shadow: inset 0 0 0 2px alpha(@summit_accent, 0.
 .summit-tile.on {{ background-color: @summit_accent; color: @summit_onaccent; border-color: transparent; }}
 .summit-tile.on label, .summit-tile.on image {{ color: @summit_onaccent; }}
 .summit-hero {{ font-size: 21pt; font-weight: 600; letter-spacing: -0.2px; }}
+.summit-hello-title {{ font-family: "Inter Display"; font-size: 25pt; font-weight: 600; letter-spacing: -0.3px; }}
+.summit-hello-sub {{ font-size: 11pt; opacity: 0.62; }}
+.summit-name-entry, .summit-name-entry:focus {{ font-family: "Inter Display"; font-size: 19pt; font-weight: 600; background: none; box-shadow: none; padding: 2px 6px; margin-left: -6px; }}
+.summit-name-entry {{ border-color: transparent; }}
+.summit-name-entry:focus {{ border-color: alpha(@summit_accent, 0.6); }}
+button.summit-follow {{ background-image: none; background-color: transparent; padding: 0; }}
 .summit-subtle {{ opacity: 0.68; }}
 .summit-swatch {{ border-radius: 999px; min-width: 30px; min-height: 30px; padding: 0; border: 2px solid alpha(@theme_fg_color, 0.10); }}
 .summit-swatch.selected {{ border: 3px solid @theme_fg_color; }}
@@ -443,6 +666,7 @@ windowcontrols > button.close:backdrop > image, windowcontrols > button.minimize
     glass = "(class_g = 'Xfce4-panel' && window_type = 'dock') || class_g = 'Rofi' || class_g = 'Xfce4-notifyd' || " \
             "class_g = 'Summit-control-center' || class_g = 'Summit-shell' || class_g = 'Xfce4-terminal'"
     menus = "window_type = 'menu' || window_type = 'dropdown_menu' || window_type = 'popup_menu' || window_type = 'tooltip'"
+    motion_rules = motion_block(s.get("motion", "balanced"), menus)
     picom = f"""# generated by summit-appearance (picom 12; window rules + animations)
 backend = "glx";
 vsync = true;
@@ -470,98 +694,7 @@ rules = (
   {{ match = "fullscreen"; shadow = false; corner-radius = 0; }},
   {"{ match = " + chr(34) + "(" + glass + ") && !_GTK_FRAME_EXTENTS@" + chr(34) + "; blur-background = true; }," if blur else ""}
 
-  # motion, macOS style and all on the GPU: windows open and close with an unhurried scale and fade,
-  # minimise drops toward the dock, menus fade, Launchpad zooms. The menu bar, dock and desktop never move.
-  {{ match = "window_type = 'normal' || window_type = 'dialog' || window_type = 'utility'";
-     animations = (
-       # open: grows from 88% while fading in, fast at first and settling gently (about a third of a second,
-       # like macOS); close: eases away to 90% a little quicker. The shadow follows the window.
-       {{ triggers = [ "open" ];
-          p = {{ curve = "cubic-bezier(0.16, 1.0, 0.3, 1.0)"; duration = 0.34; start = 1; end = 0; }};
-          scale-x = "1 - 0.07 * p"; scale-y = "1 - 0.07 * p";
-          offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";
-          opacity = {{ curve = "cubic-bezier(0.0, 0.0, 0.3, 1.0)"; duration = 0.22; start = 0; end = "window-raw-opacity"; }};
-          # the frosted backdrop and the shadow cannot shrink with the window, so they stay out until it has
-          # nearly reached full size; otherwise a full-size outline shows before the window itself
-          blur-opacity = "opacity * (1 - p) * (1 - p) * (1 - p)"; shadow-opacity = "opacity * (1 - p) * (1 - p)";
-          shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; }},
-       {{ triggers = [ "close" ];
-          p = {{ curve = "cubic-bezier(0.4, 0.0, 0.8, 0.6)"; duration = 0.24; start = 0; end = 1; }};
-          scale-x = "1 - 0.07 * p"; scale-y = "1 - 0.07 * p";
-          offset-x = "(1 - scale-x) / 2 * window-width"; offset-y = "(1 - scale-y) / 2 * window-height";
-          opacity = {{ curve = "cubic-bezier(0.4, 0.0, 1.0, 1.0)"; duration = 0.24; start = "window-raw-opacity-before"; end = 0; }};
-          blur-opacity = "opacity * (1 - p) * (1 - p) * (1 - p)"; shadow-opacity = "opacity * (1 - p) * (1 - p)";
-          shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; }},
-       # minimize: shrink down into the dock (bottom centre of the screen) while fading, and back out again
-       {{ triggers = [ "hide" ];
-          p = {{ curve = "cubic-bezier(0.45, 0.0, 0.55, 1.0)"; duration = 0.38; start = 0; end = 1; }};
-          scale-x = "1 - 0.88 * p"; scale-y = "1 - 0.92 * p";
-          offset-x = "p * (window-monitor-x + window-monitor-width / 2 - window-x - window-width * 0.06)";
-          offset-y = "p * (window-monitor-y + window-monitor-height - 36 - window-y - window-height * 0.04)";
-          opacity = {{ curve = "cubic-bezier(0.6, 0.0, 1.0, 1.0)"; duration = 0.38; start = "window-raw-opacity-before"; end = 0; }};
-          blur-opacity = "opacity"; shadow-opacity = "opacity";
-          shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; }},
-       {{ triggers = [ "show" ];
-          p = {{ curve = "cubic-bezier(0.2, 0.8, 0.3, 1.0)"; duration = 0.36; start = 1; end = 0; }};
-          scale-x = "1 - 0.88 * p"; scale-y = "1 - 0.92 * p";
-          offset-x = "p * (window-monitor-x + window-monitor-width / 2 - window-x - window-width * 0.06)";
-          offset-y = "p * (window-monitor-y + window-monitor-height - 36 - window-y - window-height * 0.04)";
-          opacity = {{ curve = "cubic-bezier(0.0, 0.0, 0.4, 1.0)"; duration = 0.30; start = 0; end = "window-raw-opacity"; }};
-          blur-opacity = "opacity"; shadow-opacity = "opacity";
-          shadow-scale-x = "scale-x"; shadow-scale-y = "scale-y"; shadow-offset-x = "offset-x"; shadow-offset-y = "offset-y"; }}
-     ); }},
-  {{ match = "({menus} || window_type = 'notification') && class_g != 'Summit-transition'";
-     animations = (
-       {{ triggers = [ "open", "show" ];  preset = "appear";    scale = 0.98; duration = 0.14; }},
-       {{ triggers = [ "close", "hide" ]; preset = "disappear"; scale = 1.0;  duration = 0.11; }}
-     ); }},
-  {{ match = "class_g = 'Summit-shell' && name = 'Launchpad'";
-     animations = (
-       {{ triggers = [ "open", "show" ];  preset = "appear";    scale = 1.06; duration = 0.28; }},
-       {{ triggers = [ "close", "hide" ]; preset = "disappear"; scale = 1.05; duration = 0.20; }}
-     ); }},
-  # Spotlight pops in place (it must never use the minimise-to-dock motion when it hides)
-  {{ match = "class_g = 'Summit-shell' && name = 'Spotlight'";
-     animations = (
-       {{ triggers = [ "open", "show" ];  preset = "appear";    scale = 0.97; duration = 0.13; }},
-       {{ triggers = [ "close", "hide" ]; preset = "disappear"; scale = 0.98; duration = 0.10; }}
-     ); }},
-  # Control Center drops down from the menu bar and lifts back up
-  {{ match = "class_g = 'Summit-control-center'";
-     animations = (
-       {{ triggers = [ "open", "show" ];
-          opacity = {{ curve = "cubic-bezier(0.2, 0.8, 0.3, 1.0)"; duration = 0.16; start = 0; end = "window-raw-opacity"; }};
-          offset-y = {{ curve = "cubic-bezier(0.2, 0.8, 0.3, 1.0)"; duration = 0.20; start = -16; end = 0; }};
-          blur-opacity = "opacity"; shadow-opacity = "opacity"; shadow-offset-y = "offset-y"; }},
-       {{ triggers = [ "close", "hide" ];
-          opacity = {{ curve = "cubic-bezier(0.4, 0.0, 1.0, 1.0)"; duration = 0.12; start = "window-raw-opacity-before"; end = 0; }};
-          offset-y = {{ curve = "cubic-bezier(0.4, 0.0, 1.0, 1.0)"; duration = 0.12; start = 0; end = -12; }};
-          blur-opacity = "opacity"; shadow-opacity = "opacity"; shadow-offset-y = "offset-y"; }}
-     ); }},
-  # notifications slide in from the right edge and slide back out
-  {{ match = "window_type = 'notification' && class_g != 'Summit-transition'";
-     animations = (
-       {{ triggers = [ "open", "show" ];
-          opacity = {{ curve = "cubic-bezier(0.2, 0.8, 0.3, 1.0)"; duration = 0.20; start = 0; end = "window-raw-opacity"; }};
-          offset-x = {{ curve = "cubic-bezier(0.2, 0.8, 0.3, 1.0)"; duration = 0.26; start = 48; end = 0; }};
-          blur-opacity = "opacity"; shadow-opacity = "opacity"; shadow-offset-x = "offset-x"; }},
-       {{ triggers = [ "close", "hide" ];
-          opacity = {{ curve = "cubic-bezier(0.4, 0.0, 1.0, 1.0)"; duration = 0.16; start = "window-raw-opacity-before"; end = 0; }};
-          offset-x = {{ curve = "cubic-bezier(0.4, 0.0, 1.0, 1.0)"; duration = 0.16; start = 0; end = 36; }};
-          blur-opacity = "opacity"; shadow-opacity = "opacity"; shadow-offset-x = "offset-x"; }}
-     ); }},
-  # the full-screen bar (traffic lights) slides down from the top edge
-  {{ match = "class_g = 'Summit-shell' && name = 'Full Screen Bar'";
-     animations = (
-       {{ triggers = [ "open", "show" ];
-          opacity = {{ duration = 0.12; start = 0; end = "window-raw-opacity"; }};
-          offset-y = {{ curve = "cubic-bezier(0.2, 0.8, 0.3, 1.0)"; duration = 0.16; start = -30; end = 0; }};
-          blur-opacity = "opacity"; shadow-opacity = "opacity"; }},
-       {{ triggers = [ "close", "hide" ];
-          opacity = {{ duration = 0.10; start = "window-raw-opacity-before"; end = 0; }};
-          offset-y = {{ duration = 0.10; start = 0; end = -24; }};
-          blur-opacity = "opacity"; shadow-opacity = "opacity"; }}
-     ); }},
+{motion_rules}
   # full-screen windows stay composited (switching the bypass on and off flashes on Intel graphics);
   # only video players, games and the AirPlay picture skip the compositor for the lowest latency
   {{ match = "!(name = '{socket.gethostname()}' || class_g = 'mpv' || class_g = 'vlc' || class_g *= 'steam_app' || class_g = 'Totem')"; unredir = false; }},
@@ -629,7 +762,7 @@ def monitors():
             if parts: names.append(parts[-1])
     return names or ["0"]
 
-ALL = {"accent", "mode", "wallpaper", "glass", "dock_size", "dock_zoom", "dock_autohide", "text"}
+ALL = {"accent", "mode", "wallpaper", "glass", "dock_size", "dock_zoom", "dock_autohide", "text", "motion"}
 
 def compositor(action):
     """The compositor reloads its config file by itself whenever it changes (one quick reset),
@@ -655,6 +788,9 @@ def apply(s, restart_compositor=True, changed=None):
         xf("xfwm4", "/general/theme", "string", "Summit-Dark" if dark else "Summit")
         xf("xfce4-notifyd", "/theme", "string", "Summit-Glass-Dark" if dark else "Summit-Glass-Light")
         desktop_scheme(dark)
+    if want("motion"):
+        # Reduced motion: apps skip their own little animations too (switches, sliding pages)
+        xf("xsettings", "/Gtk/EnableAnimations", "bool", s.get("motion") != "reduced")
     if want("text"):
         xf("xsettings", "/Gtk/FontName", "string", f"Inter {pt:g}")
         xf("xsettings", "/Gtk/MonospaceFontName", "string", f"JetBrains Mono {pt:g}")
@@ -734,7 +870,7 @@ def apply(s, restart_compositor=True, changed=None):
     return dark
 
 def parse_value(k, v):
-    if k in ("dock_zoom", "dock_autohide"): return v.lower() in ("1", "true", "yes", "on")
+    if k in ("dock_zoom", "dock_autohide", "accent_follow"): return v.lower() in ("1", "true", "yes", "on")
     if k == "dock_size": return int(v)
     return v
 
@@ -749,6 +885,10 @@ def update_values(pairs):
         except ValueError: continue
         if s.get(k) != v: changed.add(k)
         s[k] = v
+    # "Match my wallpaper": the accent follows the wallpaper's own colour, whenever either changes
+    if s.get("accent_follow") and changed & {"wallpaper", "accent_follow"} and s.get("wallpaper") != "accent":
+        pick = wallpaper_accent(wallpaper_path(s, False))
+        if pick and pick != s.get("accent"): s["accent"] = pick; changed.add("accent")
     if changed: save(s)
     return changed, s
 

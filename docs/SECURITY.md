@@ -80,7 +80,9 @@ does not cover. Introduced in 2.0.4.
   trimmed. `summit-encrypt-home undo USER` goes back while the original is still there.
 - After a power cut, `summit-encrypt-recover.service` (before sign-in is possible) puts the original back
   or removes the partial copy.
-- It also removes the on-drive swap file (in-memory swap stays) and automatic sign-in for that account.
+- It also switches memory to compressed memory in RAM only and removes the swap file from the drive
+  (`summit-memory`, which keeps it that way while any home folder is encrypted), and turns off automatic sign-in
+  for that account.
 - Known limits: files deleted before encryption may still be recoverable from the drive. While someone is
   signed in, their files are readable by programs running as them and by administrators, as on any system.
   The key stays loaded after signing out until the computer is restarted.

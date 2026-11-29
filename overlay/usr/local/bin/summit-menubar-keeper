@@ -1,0 +1,11 @@
+#!/bin/sh
+# Keeps the app name in the menu bar next to the Summit menu from the first moment of a session.
+# The app-name plugin switches its own "expand" setting back on each time it starts, which moves the name towards
+# the middle of the bar. summit-shell puts it back too (keep_app_name_left), but only once it has loaded; this tiny
+# watcher starts with the session, so at sign-in the name never visibly jumps. It stops after two minutes.
+P=/plugins/plugin-2/plugins/plugin-2/expand
+[ "$(xfconf-query -c xfce4-panel -p /plugins/plugin-2 2>/dev/null)" = appmenu ] || exit 0
+fix() { [ "$(xfconf-query -c xfce4-panel -p "$P" 2>/dev/null)" = false ] || xfconf-query -c xfce4-panel -p "$P" -n -t bool -s false; }
+fix
+timeout 120 xfconf-query -c xfce4-panel -p "$P" -m 2>/dev/null | while read -r _; do fix; done
+exit 0

@@ -336,8 +336,10 @@ def phase2(user):
 
 def after_swap(user):
     """Things that would undo the point of encryption if left as they were."""
-    # a swap file on the drive can hold pieces of open documents and keys in plain form. Summit has
-    # compressed in-memory swap, so the on-drive one goes (only when the in-memory one is really active)
+    # a swap file on the drive can hold pieces of open documents and keys in plain form. summit-memory sees
+    # the encrypted home and switches to compressed memory in RAM only, then removes the swap file
+    if os.path.exists("/usr/local/sbin/summit-memory"):
+        run("/usr/local/sbin/summit-memory", "apply")
     try:
         swaps = open("/proc/swaps").read()
         if "/swapfile" in swaps and "zram" in swaps:

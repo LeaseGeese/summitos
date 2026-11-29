@@ -11,5 +11,7 @@ case "${1:-}" in
   encrypt-start)  exec /usr/local/sbin/summit-encrypt-home start "$WHO" ;;      # password arrives on standard input
   encrypt-finish) exec /usr/local/sbin/summit-encrypt-home finish "$WHO" ;;
   encrypt-cancel) exec /usr/local/sbin/summit-encrypt-home cancel "$WHO" ;;
+  memory-ssd-on)  exec /usr/local/sbin/summit-memory ssd on ;;
+  memory-ssd-off) exec /usr/local/sbin/summit-memory ssd off ;;
   *) echo "unknown action" >&2; exit 64 ;;
 esac

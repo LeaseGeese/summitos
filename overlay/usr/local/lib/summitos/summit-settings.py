@@ -31,6 +31,7 @@ def sh(*a, **kw):
 
 import summit_look                      # /usr/local/lib/summitos/summit_look.py, next to this file
 import summit_device                    # "this iMac", "this MacBook Pro", "this computer"
+import summit_you                       # your picture and name (Personalize)
 THIS = summit_device.THIS
 SUMMIT_UPDATE = "/usr/local/sbin/summit-update"     # not on a normal user's PATH, so always by its full name
 def appearance():
@@ -71,11 +72,16 @@ def set_appearance(**kv):
     summit_look.set(**kv)
 
 _css_mon = None
+LOOK_LISTENERS = []          # pages that show the current look and follow changes made elsewhere (Control Center, Dock menu)
 def watch_css():
     global _css_mon
     f = Gio.File.new_for_path(os.path.join(HOME, ".config", "gtk-3.0", "summit.css"))
     _css_mon = f.monitor_file(Gio.FileMonitorFlags.NONE, None)
-    _css_mon.connect("changed", lambda *_: GLib.timeout_add(150, reload_css))
+    def changed(*_):
+        reload_css()
+        for fn in LOOK_LISTENERS: fn()
+        return False
+    _css_mon.connect("changed", lambda *_: GLib.timeout_add(150, changed))
 
 def human(n):
     for unit in ("bytes", "KB", "MB", "GB", "TB"):
@@ -159,6 +165,18 @@ class AppearancePage(Gtk.Box):
             add_css(b, f"button {{ background-image: none; background-color: {ACCENT_HEX[a]}; }}")
             b.connect("clicked", self.on_accent, a); self.acc_btns[a] = b
             acc.pack_start(b, False, False, 0)
+        self.follow = Gtk.Button(); self.follow.set_size_request(34, 34); self.follow.set_tooltip_text("Match my wallpaper")
+        for c in ("summit-swatch", "summit-follow"): self.follow.get_style_context().add_class(c)
+        wheel = Gtk.DrawingArea(); wheel.set_size_request(28, 28)
+        def paint_wheel(w, cr):              # every colour around the circle: "whichever suits the picture"
+            import colorsys, math
+            a = w.get_allocation(); r = min(a.width, a.height) / 2; cx, cy = a.width / 2, a.height / 2
+            for i in range(90):
+                cr.move_to(cx, cy); cr.arc(cx, cy, r, (i / 90 - 0.25) * 2 * math.pi, ((i + 1.2) / 90 - 0.25) * 2 * math.pi)
+                cr.close_path(); cr.set_source_rgb(*colorsys.hsv_to_rgb(i / 90, 0.70, 0.94)); cr.fill()
+            return False
+        wheel.connect("draw", paint_wheel); self.follow.add(wheel)
+        self.follow.connect("clicked", self.on_follow); acc.pack_start(self.follow, False, False, 0)
         self.acc_name = label("", "summit-subtle"); acc.pack_start(self.acc_name, False, False, 8)
         # wallpaper
         flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=5, min_children_per_line=3,
@@ -174,9 +192,21 @@ class AppearancePage(Gtk.Box):
             v.pack_start(label(name, "summit-subtle", xalign=0.5), False, False, 0)
             b.add(v); b.connect("toggled", self.on_wall, w); self.wall_btns[w] = b
             flow.add(b)
-        pick = Gtk.Button(label="Choose a Picture…"); pick.connect("clicked", self.on_pick)
+        self.flow = flow; self.photo_btn = None
+        w0 = self.state.get("wallpaper", "")
+        if os.path.isabs(w0) and os.path.exists(w0): self.set_photo_tile(w0)
+        pick = Gtk.Button(label="Your Photo…", halign=Gtk.Align.START); pick.connect("clicked", self.on_pick)
+        photo_note = label("Your own photo gets a night version of itself for Dark mode, so it dims with the rest of the screen.", "summit-subtle")
+        # motion
+        mot = Gtk.Box(spacing=0, homogeneous=True); mot.get_style_context().add_class("linked")
+        self.motion_btns = {}
+        for key, name in (("calm", "Calm"), ("balanced", "Balanced"), ("brisk", "Brisk"), ("reduced", "Reduced")):
+            b = Gtk.ToggleButton(label=name); b.connect("toggled", self.on_motion, key)
+            self.motion_btns[key] = b; mot.pack_start(b, True, True, 0)
+        motion_note = label("How windows, menus, Launchpad and the Dock move: every movement glides in and settles softly. "
+                            "Calm takes its time, Brisk is quicker, Reduced uses simple fades instead of movement.", "summit-subtle")
         # glass
-        glass = Gtk.Box(spacing=0); glass.get_style_context().add_class("linked")
+        glass = Gtk.Box(spacing=0, homogeneous=True); glass.get_style_context().add_class("linked")
         self.glass_btns = {}
         for key, name in (("on", "Liquid Glass"), ("reduced", "Reduced"), ("off", "Solid")):
             b = Gtk.ToggleButton(label=name); b.connect("toggled", self.on_glass, key)
@@ -184,7 +214,7 @@ class AppearancePage(Gtk.Box):
         glass_note = label("Liquid Glass blurs what's behind the menu bar, menus, Spotlight and Launchpad. "
                            "Reduced and Solid use less graphics power and are easier to read.", "summit-subtle")
         # text size
-        txt = Gtk.Box(spacing=0); txt.get_style_context().add_class("linked")
+        txt = Gtk.Box(spacing=0, homogeneous=True); txt.get_style_context().add_class("linked")
         self.text_btns = {}
         for key, name in (("small", "Small"), ("default", "Default"), ("large", "Large"), ("larger", "Larger")):
             b = Gtk.ToggleButton(label=name); b.connect("toggled", self.on_text, key)
@@ -201,10 +231,15 @@ class AppearancePage(Gtk.Box):
         def row(text, widget):
             b = Gtk.Box(spacing=12); b.pack_start(label(text), True, True, 0); b.pack_end(widget, False, False, 0); return b
 
-        self.pack_start(card(section("Appearance"), modes, auto_note), False, False, 0)
-        self.pack_start(card(section("Accent colour", "Inspired by the iMac colours. Sets highlights, folders and buttons."), acc), False, False, 0)
         if not compact:
-            self.pack_start(card(section("Wallpaper"), flow, pick), False, False, 0)
+            self.you = summit_you.YouCard(lambda: self.state.get("accent", "blue"), on_change=self.on_you_changed, wait_for=wait_for)
+            self.pack_start(card(self.you), False, False, 0)
+        self.pack_start(card(section("Appearance"), modes, auto_note), False, False, 0)
+        self.pack_start(card(section("Accent colour", "Inspired by the iMac colours. Sets highlights, folders and buttons. "
+                                     "The rainbow picks the colour that suits your wallpaper."), acc), False, False, 0)
+        if not compact:
+            self.pack_start(card(section("Wallpaper"), flow, pick, photo_note), False, False, 0)
+            self.pack_start(card(section("Motion"), mot, motion_note), False, False, 0)
             self.pack_start(card(section("Glass effects"), glass, glass_note), False, False, 0)
             self.pack_start(card(section("Text size"), txt), False, False, 0)
             dock = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -217,6 +252,8 @@ class AppearancePage(Gtk.Box):
             tip.set_line_wrap(True); tip.set_xalign(0); dock.pack_start(tip, False, False, 0)
             self.pack_start(card(section("Dock"), dock), False, False, 0)
         self.refresh()
+        LOOK_LISTENERS.append(self.reload_state)
+        self.connect("destroy", lambda *_: self.reload_state in LOOK_LISTENERS and LOOK_LISTENERS.remove(self.reload_state))
 
     def refresh(self):
         s = self.state; self._lock = True
@@ -224,8 +261,14 @@ class AppearancePage(Gtk.Box):
         for k, b in self.acc_btns.items():
             ctx = b.get_style_context()
             (ctx.add_class if s.get("accent") == k else ctx.remove_class)("selected")
-        self.acc_name.set_text((s.get("accent") or "blue").capitalize())
+        follow = bool(s.get("accent_follow"))
+        if follow:
+            for b in self.acc_btns.values(): b.get_style_context().remove_class("selected")
+        (self.follow.get_style_context().add_class if follow else self.follow.get_style_context().remove_class)("selected")
+        self.acc_name.set_text((s.get("accent") or "blue").capitalize() + (" · from your wallpaper" if follow else ""))
         for k, b in self.wall_btns.items(): b.set_active(s.get("wallpaper") == k)
+        if self.photo_btn is not None: self.photo_btn.set_active(s.get("wallpaper") == self.photo_btn.path)
+        for k, b in getattr(self, "motion_btns", {}).items(): b.set_active(s.get("motion", "balanced") == k)
         for k, b in self.glass_btns.items(): b.set_active(s.get("glass") == k)
         for k, b in self.text_btns.items(): b.set_active(s.get("text", "default") == k)
         self.size.set_value(int(s.get("dock_size", 52)))
@@ -240,7 +283,31 @@ class AppearancePage(Gtk.Box):
         if self._lock: return
         if not b.get_active(): self.refresh(); return
         self.change(mode=key)
-    def on_accent(self, _b, a): self.change(accent=a)
+    def on_accent(self, _b, a): self.change(accent=a, accent_follow=False)
+    def on_follow(self, _b):
+        self.change(accent_follow=True)
+        GLib.timeout_add(1600, self.reload_state)          # the colour is worked out from the picture by summit-shell
+    def reload_state(self):
+        self.state = appearance(); self.refresh(); return False
+    def on_motion(self, b, key):
+        if self._lock: return
+        if not b.get_active(): self.refresh(); return
+        self.change(motion=key)
+    def on_you_changed(self):
+        top = self.get_toplevel()
+        if hasattr(top, "refresh_face"): top.refresh_face()
+    def set_photo_tile(self, path):
+        """Your own photo, first in the wallpaper grid."""
+        if self.photo_btn is None:
+            b = Gtk.ToggleButton(relief=Gtk.ReliefStyle.NONE); b.get_style_context().add_class("summit-pick")
+            b.connect("toggled", lambda b: None if self._lock else (self.change(wallpaper=b.path) if b.get_active() else self.refresh()))
+            self.photo_btn = b; self.flow.insert(b, 0)
+        b = self.photo_btn; b.path = path
+        for c in b.get_children(): b.remove(c)
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        v.pack_start(rounded_thumb(path, 120, 68, 9), False, False, 0)
+        v.pack_start(label("Your photo", "summit-subtle", xalign=0.5), False, False, 0)
+        b.add(v); b.get_parent().show_all() if b.get_parent() else None
     def on_wall(self, b, w):
         if self._lock: return
         if not b.get_active(): self.refresh(); return
@@ -269,7 +336,7 @@ class AppearancePage(Gtk.Box):
         f = Gtk.FileFilter(); f.set_name("Pictures"); f.add_mime_type("image/*"); d.add_filter(f)
         d.set_current_folder(os.path.join(HOME, "Pictures") if os.path.isdir(os.path.join(HOME, "Pictures")) else HOME)
         if d.run() == Gtk.ResponseType.ACCEPT:
-            self.change(wallpaper=d.get_filename())
+            self.change(wallpaper=d.get_filename()); self.set_photo_tile(d.get_filename()); self.refresh()
         d.destroy()
 
 # ======================================================================= Storage
@@ -299,9 +366,10 @@ class StoragePage(Gtk.Box):
     def __init__(self, header=True):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         if header:
-            self.pack_start(card(section("Storage", "Your drives, how full they are and how healthy they look.")), False, False, 0)
+            self.pack_start(card(section("Storage", "Your drives, how full they are and how healthy they look, and how Summit makes memory go further.")), False, False, 0)
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.pack_start(self.list, False, False, 0)
+        if header: self.pack_start(MemoryCard(), False, False, 0)
         self.health = {}
         self.reload()
         threading.Thread(target=self.load_health, daemon=True).start()
@@ -845,6 +913,73 @@ class SecurityPage(Gtk.Box):
         m.format_secondary_text((detail or "Something went wrong.").strip()[-400:]); m.run(); m.destroy()
 
 
+# ======================================================================= Memory (on the Storage page)
+MEMORY = "/usr/local/sbin/summit-memory"
+def gbytes(n):
+    return f"{n / 1e9:.1f} GB".replace(".0 GB", " GB") if n >= 1e8 else f"{max(0, n) / 1e6:.0f} MB"
+
+class MemoryCard(Gtk.Box):
+    """Compressed memory, and the SSD for what is used least once that is full (see summit-memory)."""
+    WHY_OFF = {"off": "Off. Only compressed memory is used; if memory runs out, apps may be closed to make room.",
+               "encrypted": "Off while a home folder is encrypted: memory moved to the drive could hold readable pieces of your files.",
+               "space": "Off: the startup drive needs more free space first.",
+               "live": "Off while Summit runs from the USB installer.",
+               "filesystem": "Not possible on this drive's file system.",
+               "error": "This couldn't be set up, so Summit uses compressed memory only. Restart to try again."}
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        ram = 0
+        try: ram = next(int(l.split()[1]) * 1024 for l in open("/proc/meminfo") if l.startswith("MemTotal"))
+        except (OSError, StopIteration, ValueError): pass
+        box.pack_start(section("Memory", f"{round(ram / 2 ** 30)} GB built in. Summit compresses memory that apps haven't used "
+                               "for a while, so it holds a lot more. When even that fills up, the parts used least move to the SSD "
+                               "instead of apps being closed, and come back by themselves when needed — the way a Mac does it."), False, False, 0)
+        self.row = SwitchRow("drive-harddisk-solidstate", "Use the SSD when memory is full", "Checking…", True, self.toggle)
+        self.row.switch.set_sensitive(False)
+        box.pack_start(self.row, False, False, 0)
+        self.now = label("", "summit-subtle"); box.pack_start(self.now, False, False, 0)
+        self.pack_start(card(box), False, False, 0)
+        self.refresh()
+        self._timer = GLib.timeout_add_seconds(3, self.refresh)
+        self.connect("destroy", lambda *_: GLib.source_remove(self._timer))
+
+    def refresh(self):
+        def read():
+            try: return json.loads(sh(MEMORY, "status", timeout=10).stdout or "{}")
+            except ValueError: return {}
+        in_background(read, self.show)
+        return True
+
+    def show(self, st):
+        if not st: self.row.set_subtitle("Not available."); return
+        mode, reason, on = st.get("mode", ""), st.get("reason", ""), bool(st.get("setting", True))
+        sw = st.get("swapfile") or {}
+        if mode == "tiered":
+            text = f"On. {gbytes(sw.get('size', 0))} of the SSD is set aside; nothing is written there until memory is really full."
+        elif mode.endswith("-later") or not mode:
+            text = "Changes at the next restart." if mode else "Starts at the next restart."
+        else:
+            text = self.WHY_OFF.get(reason, "Off.")
+        self.row.set_quietly(on and reason != "encrypted")
+        self.row.switch.set_sensitive(reason not in ("encrypted", "live", "filesystem"))
+        self.row.set_subtitle(GLib.markup_escape_text(text))
+        holds, pool = st.get("compressed_holds", 0), st.get("compressed_pool", 0)
+        if "zram" in st: holds, pool = st["zram"].get("holds", 0), st["zram"].get("pool", 0)
+        parts = [f"{gbytes(holds)} squeezed into {gbytes(pool)} of memory" if holds > 5e7 else "nothing needs squeezing"]
+        if sw.get("on_drive", 0) > 5e7: parts.append(f"{gbytes(sw['on_drive'])} resting on the SSD")
+        self.now.set_text("Right now: " + ", ".join(parts) + f". {gbytes(st.get('available', 0))} free.")
+
+    def toggle(self, on):
+        r = wait_for(sh, "pkexec", SEC_HELPER, "memory-ssd-on" if on else "memory-ssd-off", timeout=900)
+        GLib.timeout_add(400, self.refresh)
+        if r.returncode not in (0, 126, 127):
+            m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.ERROR,
+                                  buttons=Gtk.ButtonsType.OK, text="The memory setting couldn't be changed")
+            m.format_secondary_text((r.stderr or "").strip()[-300:]); m.run(); m.destroy()
+        return r.returncode == 0
+
+
 class MousePage(Gtk.Box):
     """Scrolling and gestures. Each switch is a small file in ~/.config/summit that summit-gestures (scrolling,
     swipes) and summit-wm-helper (green button) read, so changes apply at once."""
@@ -1087,7 +1222,7 @@ MORE = [("Displays", "preferences-desktop-display", ["xfce4-display-settings"]),
         ("All Settings", "preferences-system", ["xfce4-settings-manager"])]
 
 class Settings(Gtk.Window):
-    PAGES = [("appearance", "Appearance", "preferences-desktop-theme"), ("storage", "Storage", "drive-harddisk"),
+    PAGES = [("appearance", "Personalize", "preferences-desktop-theme"), ("storage", "Storage", "drive-harddisk"),
              ("mouse", "Mouse & Trackpad", "preferences-desktop-peripherals"),
              ("sharing", "Sharing", "folder-remote"), ("security", "Privacy & Security", "security-high"),
              ("bluetooth", "Bluetooth", "bluetooth"),
@@ -1115,7 +1250,7 @@ class Settings(Gtk.Window):
         self.more.connect("row-activated", lambda lb, r: (subprocess.Popen(r.cmd), lb.unselect_all()))
         side.pack_start(self.more, False, False, 0)
         hb.pack_start(side, False, False, 0)
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=150)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=220)
         self.built = {}
         sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); sc.add(self.stack)
         hb.pack_start(sc, True, True, 0); self.add(hb)
@@ -1125,9 +1260,17 @@ class Settings(Gtk.Window):
     def side_row(self, name, icon, key):
         r = Gtk.ListBoxRow(); r.key = key
         b = Gtk.Box(spacing=10)
-        img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR); img.set_pixel_size(22)
+        if key == "appearance":           # Personalize shows your own picture, the way a Mac shows your account at the top
+            a = summit_you.account()
+            img = self.side_face = summit_you.Face(22, summit_you.current_picture(a["name"], appearance().get("accent", "blue")))
+        else:
+            img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR); img.set_pixel_size(22)
         b.pack_start(img, False, False, 0); b.pack_start(label(name, wrap=False), False, False, 0)
         r.add(b); return r
+
+    def refresh_face(self):
+        a = summit_you.account()
+        self.side_face.set_pixbuf(summit_you.current_picture(a["name"], appearance().get("accent", "blue")))
 
     def show_page(self, key):
         for r in self.lb.get_children():
@@ -1152,8 +1295,8 @@ class Welcome(Gtk.Window):
         super().__init__(title="Welcome to Summit")
         self.set_wmclass("summit-settings", "Summit-settings")
         self.set_default_size(760, 600); self.set_position(Gtk.WindowPosition.CENTER); self.set_icon_name("summitos")
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=250)
-        steps = [self.hello(), self.look()]
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=420)
+        steps = [self.hello(), self.you(), self.look()]
         hdd = [d for d in disks() if "/" not in d["all_mounts"] and d.get("tran") != "usb" and "iMac HD" not in d["labels"]]
         if hdd and not LIVE: steps.append(self.storage())
         steps.append(self.done())
@@ -1179,6 +1322,17 @@ class Welcome(Gtk.Window):
         logo = Gtk.Image.new_from_icon_name("summitos", Gtk.IconSize.DIALOG); logo.set_pixel_size(128)
         return self.page(logo, label("Welcome to Summit", "summit-hero", xalign=0.5),
                          label(f"Let's make {THIS} yours. It takes less than a minute.", "summit-subtle", xalign=0.5))
+    def you(self):
+        """Your picture and name: what the sign-in screen will show from now on."""
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        b.pack_start(label("This is you", "summit-hero"), False, False, 8)
+        b.pack_start(label("Pick a picture and check your name. You'll see them on the sign-in screen and in the Summit menu.",
+                           "summit-subtle"), False, False, 6)
+        self.you_card = summit_you.YouCard(lambda: appearance().get("accent", "blue"), wait_for=wait_for)
+        b.pack_start(card(self.you_card), False, False, 8)
+        b.set_margin_start(36); b.set_margin_end(36); b.set_margin_top(28)
+        self.you_page = b
+        return b
     def look(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         b.pack_start(label("Choose your look", "summit-hero"), False, False, 8)
@@ -1205,6 +1359,8 @@ class Welcome(Gtk.Window):
             tips.attach(label(what, "summit-subtle", xalign=0, wrap=False), 1, i, 1, 1)
         return self.page(label("You're all set", "summit-hero", xalign=0.5), tips)
     def go(self, d):
+        if d > 0 and self.steps[self.i] is getattr(self, "you_page", None):
+            self.you_card.save_name(); self.you_card.ensure_picture()     # a new account gets its monogram on the sign-in screen
         if self.i + d >= len(self.steps): self.finish(); return
         self.i = max(0, self.i + d); self.update()
     def update(self):

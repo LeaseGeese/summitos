@@ -39,5 +39,5 @@ recent-items-max=8
 favorites-in-recent=true
 display-recent-default=false
 stay-on-focus-out=false
-profile-shape=2
+profile-shape=0
 menu-opacity=99

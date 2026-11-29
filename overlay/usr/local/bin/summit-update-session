@@ -71,7 +71,7 @@ if [ "$1" != "--login" ] && [ -n "$DISPLAY" ]; then
     fi
     touched 'usr/local/bin/summit-gestures' && summit-keep --restart gestures 9>&-             # mouse/trackpad gestures
     touched 'usr/local/lib/summitos/summit-wm-helper' && summit-keep --restart wm 9>&-          # full-screen green button
-    if touched 'usr/local/bin/summit-shell*' 'usr/local/bin/summit-control-center' 'usr/local/bin/summit-appearance' 'usr/local/bin/summit-transition' 'usr/local/lib/summitos/summit_look.py' 'usr/share/icons/*' 'usr/share/applications/*'; then
+    if touched 'usr/local/bin/summit-shell*' 'usr/local/bin/summit-control-center' 'usr/local/bin/summit-appearance' 'usr/local/bin/summit-transition' 'usr/local/lib/summitos/summit_look.py' 'usr/local/lib/summitos/summit_you.py' 'usr/local/lib/summitos/summit_device.py' 'usr/share/icons/*' 'usr/share/applications/*'; then
       summit-keep --restart shell 9>&-                  # Spotlight, Launchpad, Control Center
     fi
     if [ -z "$COMP" ] && touched 'usr/share/plank/*' 'usr/share/icons/*' 'usr/share/applications/*' 'usr/share/summitos/icons/*'; then

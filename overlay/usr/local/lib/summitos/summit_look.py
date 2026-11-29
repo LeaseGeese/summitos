@@ -8,7 +8,9 @@ import datetime, json, os, subprocess
 
 STATE = os.path.join(os.path.expanduser("~"), ".config", "summit", "appearance.json")
 DEFAULTS = {"accent": "blue", "mode": "light", "wallpaper": "summit", "glass": "on",
-            "dock_size": 52, "dock_zoom": True, "dock_autohide": False, "text": "default"}
+            "dock_size": 52, "dock_zoom": True, "dock_autohide": False, "text": "default",
+            "motion": "balanced", "accent_follow": False}
+MOTION_PACE = {"calm": 1.3, "balanced": 1.0, "brisk": 0.72, "reduced": 1.0}   # the same paces as summit-appearance
 
 def get():
     s = dict(DEFAULTS)

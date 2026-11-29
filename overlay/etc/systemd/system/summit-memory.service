@@ -1,0 +1,13 @@
+[Unit]
+Description=Summit OS memory: compressed memory first, then the SSD for what is used least
+# zram (compressed memory only) starts first as always; this decides whether to use the drive instead
+After=local-fs.target systemd-sysctl.service zramswap.service summit-tune.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/summit-memory apply
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

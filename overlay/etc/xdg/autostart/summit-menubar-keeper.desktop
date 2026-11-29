@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Summit menu bar
+Comment=Keeps the app name next to the Summit menu while the menu bar starts
+Exec=/usr/local/bin/summit-menubar-keeper
+NoDisplay=true
+OnlyShowIn=XFCE;
