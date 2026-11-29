@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+# The name the menu bar shows while the desktop itself is selected (instead of the program name "Xfdesktop")
+Name=Desktop
+Icon=user-desktop
+Exec=xfdesktop
+StartupWMClass=Xfdesktop
+NoDisplay=true
+Categories=X-Summit-Hidden;

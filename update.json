@@ -1,22 +1,13 @@
 {
-  "version": "2.0.4",
-  "build": 20004,
-  "restart": "reboot",
+  "version": "2.0.5",
+  "build": 20005,
+  "restart": "session",
   "notes": [
-    "Firewall: other devices can no longer connect to this computer. Sharing features open only what they need, only while on, and only to devices on your own network. Settings → Privacy & Security",
-    "Signed updates: from now on every Summit update is checked against Summit's digital signature before anything is installed; altered or fake updates are refused",
-    "Home folder encryption (Settings → Privacy & Security): your files stored scrambled on the drive, unlocked by your password at sign-in, with a recovery key",
-    "Security fixes: Debian's fixes install daily in the background, and this update brings a newer kernel (6.12.118) with its Wi-Fi and Magic Mouse drivers",
-    "Hardening: system settings that make attacks harder, programs confined by AppArmor, Remote Login and File Sharing limited further, the root account locked",
-    "Speed: the processor runs at full speed with turbo whenever there is work, and network connections ramp up faster",
-    "Fixes: the network icon is visible again in the light menu bar; Keyboard & Mouse Sharing no longer fails (it uses Deskflow from the App Store)"
-  ],
-  "apt": {
-    "install": [
-      "fscrypt",
-      "libpam-fscrypt",
-      "unattended-upgrades",
-      "apparmor"
-    ]
-  }
+    "Menu bar: the app name stays next to the Summit menu instead of drifting towards the middle (the menu bar's own plugin kept undoing that setting each time it started)",
+    "Dock: the icons sit centred inside the Dock, with tighter, Mac-like spacing",
+    "Sign-in screen: it lists the people who use this computer, so you pick your name and type your password; the Log In button lines up with the fields",
+    "Settings is more responsive: Privacy & Security opens at once and fills itself in, the window keeps working while a password prompt is up, and cancelling a prompt no longer brings it back again and again",
+    "Fixes: Settings said Summit updates weren't being checked when they were, and its update log was always empty; the Light, Dark and Auto pictures are centred; update errors are in plain words",
+    "Polish: Launchpad rows spread down the screen like on a Mac, Control Center's buttons line up with its tiles, no week numbers in the calendar, a margin around Terminal text, \"Desktop\" in the menu bar for the desktop, and on other computers \"this iMac\" becomes \"this Mac\" or \"this computer\""
+  ]
 }

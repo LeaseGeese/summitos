@@ -1,0 +1,22 @@
+#!/usr/bin/python3
+"""The "About This …" item in Launchpad and the Summit menu names the computer it runs on: "About This iMac" on
+an iMac (the name in /usr/share/applications), "About This Mac" on other Macs, "About This Computer" on anything
+else. Run as root by the installer and after every Summit update; it writes /usr/local/share/applications/
+summit-about.desktop, which takes the place of the /usr/share one, only where the name differs."""
+import os, sys
+sys.path.insert(0, "/usr/local/lib/summitos")
+import summit_device
+
+SRC = "/usr/share/applications/summit-about.desktop"
+DST = "/usr/local/share/applications/summit-about.desktop"
+try:
+    lines = open(SRC).read().splitlines()
+except OSError:
+    sys.exit(0)
+want = [f"Name={summit_device.ABOUT}" if l.startswith("Name=") else l for l in lines]
+if want == lines:                       # the iMac: the standard file already says it
+    if os.path.exists(DST): os.remove(DST)
+    sys.exit(0)
+os.makedirs(os.path.dirname(DST), exist_ok=True)
+with open(DST + ".new", "w") as f: f.write("\n".join(want) + "\n")
+os.chmod(DST + ".new", 0o644); os.replace(DST + ".new", DST)

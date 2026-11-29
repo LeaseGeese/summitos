@@ -75,6 +75,9 @@ systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 |
 systemctl enable apparmor.service >/dev/null 2>&1 && systemctl start apparmor.service >/dev/null 2>&1 || true
 # kernels: fetch the newer kernel this update brings drivers for, and keep kernels and drivers together
 [ "${SUMMIT_LIVE:-0}" = 1 ] || /usr/local/sbin/summit-kernel install >/dev/null 2>&1 || true
+# ---------------------------------------------------------------- 2.0.5
+# "About This iMac" becomes "About This Mac" or "About This Computer" on other computers
+[ "${SUMMIT_LIVE:-0}" = 1 ] || python3 /usr/local/lib/summitos/device-names >/dev/null 2>&1 || true
 # make sure the drive starts on a Mac through the generic "EFI Boot" path (fixes 1.0–1.21 installs)
 [ "${SUMMIT_LIVE:-0}" = 1 ] || /usr/local/sbin/summit-efi-sync || true
 exit 0

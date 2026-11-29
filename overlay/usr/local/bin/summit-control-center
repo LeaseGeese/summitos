@@ -141,11 +141,12 @@ class CC(Gtk.Window):
             acc.pack_start(b, False, False, 0)
         outer.pack_start(acc, False, False, 0)
 
-        foot = Gtk.Box(spacing=8)
-        for text, cmd in (("Sharing…", ["summit-settings", "--page", "sharing"]), ("Settings…", ["summit-settings"])):
+        # the same two columns as the tiles above, so the buttons line up with them
+        foot = Gtk.Grid(column_spacing=10, column_homogeneous=True)
+        for i, (text, cmd) in enumerate((("Sharing…", ["summit-settings", "--page", "sharing"]), ("Settings…", ["summit-settings"]))):
             b = Gtk.Button(label=text, relief=Gtk.ReliefStyle.NONE); b.get_style_context().add_class("summit-tile")
             b.connect("clicked", lambda _b, c=cmd: (subprocess.Popen(c, start_new_session=True), self.destroy()))
-            foot.pack_start(b, True, True, 0)
+            foot.attach(b, i, 0, 1, 1)
         outer.pack_start(foot, False, False, 0)
         self._closing = None
         threading.Thread(target=lambda: GLib.idle_add(self.refresh, read_state()), daemon=True).start()

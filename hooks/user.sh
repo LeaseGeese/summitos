@@ -41,6 +41,17 @@ if [ "$(xfconf-query -c xfce4-panel -p /plugins/plugin-2 2>/dev/null)" = appmenu
     xfconf-query -c xfce4-panel -p "/plugins/plugin-2/plugins/plugin-2/${kv%%=*}" -n -t bool -s "${kv#*=}" >/dev/null 2>&1
   done
 fi
+# 2.0.5: the plugin switches "expand" back on each time it starts, so summit-shell now keeps it off (see
+# keep_app_name_left there); the calendar under the clock loses its column of week numbers
+# (once: anyone who switches them back on keeps them)
+if [ ! -e "$HOME/.config/summit/calendar-205" ]; then
+  touch "$HOME/.config/summit/calendar-205"
+  for p in $(xfconf-query -c xfce4-panel -l 2>/dev/null | grep -E '^/plugins/plugin-[0-9]+$'); do
+    if [ "$(xfconf-query -c xfce4-panel -p "$p" 2>/dev/null)" = clock ]; then
+      xfconf-query -c xfce4-panel -p "$p/show-week-numbers" -n -t bool -s false >/dev/null 2>&1
+    fi
+  done
+fi
 # 1.29.0: photo wallpapers. The drawn Forest and Meadow pictures are gone and the default is now the Summit
 # photograph; anyone still on the old default or a removed picture moves to it once (other choices are kept)
 if [ ! -e "$HOME/.config/summit/walls-1290" ]; then

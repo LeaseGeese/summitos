@@ -76,6 +76,8 @@
       <property name="digital-layout" type="uint" value="3"/>
       <property name="digital-time-format" type="string" value="%a %b %-d  %-I:%M %p"/>
       <property name="digital-time-font" type="string" value="Inter Medium 10"/>
+      <!-- the calendar under the clock, without the column of week numbers -->
+      <property name="show-week-numbers" type="bool" value="false"/>
     </property>
     <property name="plugin-9" type="string" value="separator">
       <property name="expand" type="bool" value="false"/>

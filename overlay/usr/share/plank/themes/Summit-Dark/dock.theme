@@ -8,10 +8,10 @@ FillEndColor=34;;34;;40;;150
 InnerStrokeColor=255;;255;;255;;45
 
 [PlankDockTheme]
-HorizPadding=8
-TopPadding=-4
-BottomPadding=6
-ItemPadding=10
+HorizPadding=2
+TopPadding=1.5
+BottomPadding=2
+ItemPadding=3.5
 IndicatorSize=5
 IconShadowSize=2
 UrgentBounceHeight=1.6666666666666667

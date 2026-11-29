@@ -14,6 +14,12 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gtk, Gdk, Gio, GLib, Pango, GdkPixbuf
 import cairo
+sys.path.insert(0, "/usr/local/lib/summitos")
+try:
+    import summit_device
+    ABOUT = summit_device.ABOUT
+except ImportError:
+    ABOUT = "About This iMac"
 
 HOME = os.path.expanduser("~")
 APP_ID = "org.summitos.Shell"
@@ -37,7 +43,7 @@ SETTINGS_PAGES = [("Appearance", "Dark mode, accent colour, wallpaper, glass, te
                   ("Storage", "Drives, free space, set up iMac HD", "storage", "drive-harddisk"),
                   ("Sharing", "File Sharing, Screen Sharing, AirPlay, Time Machine, SSH", "sharing", "folder-remote"),
                   ("Software Update", "Updates, live testing, roll back, version", "update", "summit-update"),
-                  ("About This iMac", "Model, chip, memory, startup disk", "about", "summitos")]
+                  (ABOUT, "Model, processor, memory, startup disk", "about", "summitos")]
 # System panels that are hidden from Launchpad but still worth finding by name
 SYSTEM_PANELS = [("Displays", "Resolution, arrangement, scaling", ["xfce4-display-settings"], "preferences-desktop-display"),
                  ("Keyboard", "Shortcuts, layout, key repeat", ["xfce4-keyboard-settings"], "preferences-desktop-keyboard"),
@@ -57,6 +63,9 @@ def apps():
         out.append(a)
     out.sort(key=lambda a: a.get_name().lower())
     return out
+
+def app_name(a):
+    return ABOUT if a.get_id() == "summit-about.desktop" else a.get_name()
 
 def launch(app):
     ctx = Gdk.Display.get_default().get_app_launch_context()
@@ -200,13 +209,13 @@ class Spotlight(Gtk.Window):
             rows.append((1000, self.result_row(Gio.ThemedIcon.new("accessories-calculator"), f"= {v}", "Press Return to copy", ("copy", v))))
         for a in self.shell.app_list:
             if a.get_id() in SPOTLIGHT_HIDE: continue
-            s = max(score(q, a.get_name()), word_score(q, a.get_generic_name() or "") * 0.6,
+            s = max(score(q, app_name(a)), word_score(q, a.get_generic_name() or "") * 0.6,
                     max([word_score(q, k) * 0.5 for k in (a.get_keywords() or [])] or [0]))
             if s <= 0: continue
             setting = is_system_setting(a)
             sub = "System Settings" if setting else (a.get_generic_name() or "Application")
             rows.append(((s * 0.8) if setting else (s + 5), self.result_row(a.get_icon() or Gio.ThemedIcon.new("application-x-executable"),
-                                                         a.get_name(), sub, ("app", a))))
+                                                         app_name(a), sub, ("app", a))))
         for name, desc, page, icon in SETTINGS_PAGES:
             s = max(score(q, name), max(score(q, w) * 0.5 for w in desc.replace(",", "").split()))
             if s > 0: rows.append((s - 5, self.result_row(Gio.ThemedIcon.new(icon), name, "Settings — " + desc, ("settings", page))))
@@ -381,7 +390,7 @@ class Launchpad(Gtk.Window):
             child = Gtk.FlowBoxChild(); child.app = a; child.get_style_context().add_class("summit-lp-tile")
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0, margin=2)
             img = LpIcon(a.get_icon() or Gio.ThemedIcon.new("application-x-executable")); child.icon = img
-            l = Gtk.Label(label=a.get_name(), justify=Gtk.Justification.CENTER, max_width_chars=16, wrap=True, lines=2)
+            l = Gtk.Label(label=app_name(a), justify=Gtk.Justification.CENTER, max_width_chars=16, wrap=True, lines=2)
             l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); l.set_ellipsize(Pango.EllipsizeMode.END)
             l.get_style_context().add_class("summit-lp-label")
             v.pack_start(img, False, False, 0); v.pack_start(l, False, False, 0)
@@ -390,7 +399,7 @@ class Launchpad(Gtk.Window):
 
     def filter(self, child):
         q = self.entry.get_text().strip()
-        return not q or score(q, child.app.get_display_name()) > 0
+        return not q or score(q, app_name(child.app)) > 0
 
     def select_first(self):
         for c in self.flow.get_children():
@@ -400,9 +409,19 @@ class Launchpad(Gtk.Window):
         if self.get_visible(): self.hide(); return
         self.entry.set_text("")
         disp = Gdk.Display.get_default(); mon = disp.get_primary_monitor() or disp.get_monitor(0); g = mon.get_geometry()
+        self.fit_rows(g.height)
         self.move(g.x, g.y); self.resize(g.width, g.height)
         self.fullscreen(); self.show_all(); self.fullscreen()
         self.present_with_time(Gtk.get_current_event_time() or Gdk.CURRENT_TIME); self.entry.grab_focus()
+
+    def fit_rows(self, screen_h):
+        """Space the rows the way a Mac's Launchpad page does, five rows down the screen, however few apps there are
+        (instead of a tight block under the search field)."""
+        tiles = [c.get_preferred_height()[1] for c in self.flow.get_children()]
+        if not tiles: return
+        top = 48 + self.entry.get_preferred_height()[1] + 34          # search field and the gap under it
+        free = screen_h - top - 40 - 24                                # bottom margin, a little air
+        self.flow.set_row_spacing(int(max(10, min(64, (free - 5 * max(tiles)) / 4))))
 
     def on_child(self, _f, child): self.hide(); launch(child.app)
     def launch_selected(self):
@@ -499,7 +518,7 @@ class Shell(Gtk.Application):
         act.connect("activate", lambda _a, p: self.change_appearance(p.get_string().split())); self.add_action(act)
         self.look = None; self.look_busy = False; self.look_pending = []
         try:
-            sys.path.insert(0, "/usr/local/lib/summitos"); import summit_look
+            import summit_look
             summit_look.LOCAL = self.change_appearance       # Control Center (in this process) calls straight in
         except ImportError:
             pass
@@ -513,8 +532,36 @@ class Shell(Gtk.Application):
         self.app_list = apps()
         self.appmon = Gio.AppInfoMonitor.get(); self.appmon.connect("changed", lambda *_: self.reload_apps())
         self.spot = Spotlight(self); self.spot.set_application(self)
-        self._pad = None          # Launchpad is built the first time it's opened
+        self._pad = None          # Launchpad is built while the computer is idle after sign-in, so its first opening is instant too
+        GLib.timeout_add_seconds(10, lambda: (GLib.idle_add(lambda: (self.pad, False)[1], priority=GLib.PRIORITY_LOW), False)[1])
         self.dock_handle = None; GLib.timeout_add_seconds(4, self.start_dock_handle)     # drag the Dock's ends to resize it
+        self.keep_app_name_left()
+
+    # ---- the app name in the menu bar stays next to the Summit menu
+    # The menu bar's app-name plugin (xfce4-appmenu-plugin) switches its own "expand" setting on every time it
+    # starts, and an expanded plugin draws the name towards the middle of the bar (a bug in the plugin: it writes
+    # the setting after reading it). Summit turns it off again the moment it changes, and once at sign-in.
+    APPMENU_EXPAND = re.compile(r"^/plugins/(plugin-\d+)/plugins/\1/expand$")
+    def keep_app_name_left(self):
+        try: self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        except GLib.Error: return
+        def changed(_c, _s, _p, _i, _sig, params):
+            channel, prop, value = params.unpack()
+            if channel == "xfce4-panel" and value is True and self.APPMENU_EXPAND.match(prop): self.xfconf_set(prop, False)
+        self._bus.signal_subscribe("org.xfce.Xfconf", "org.xfce.Xfconf", "PropertyChanged", "/org/xfce/Xfconf", None,
+                                   Gio.DBusSignalFlags.NONE, changed)
+        def got(bus, res):
+            try: props = bus.call_finish(res).unpack()[0]
+            except GLib.Error: return
+            for prop, value in props.items():
+                if value is True and self.APPMENU_EXPAND.match(prop): self.xfconf_set(prop, False)
+        self._bus.call("org.xfce.Xfconf", "/org/xfce/Xfconf", "org.xfce.Xfconf", "GetAllProperties",
+                       GLib.Variant("(ss)", ("xfce4-panel", "/plugins")), GLib.VariantType("(a{sv})"),
+                       Gio.DBusCallFlags.NONE, 5000, None, got)
+    def xfconf_set(self, prop, value):
+        self._bus.call("org.xfce.Xfconf", "/org/xfce/Xfconf", "org.xfce.Xfconf", "SetProperty",
+                       GLib.Variant("(ssv)", ("xfce4-panel", prop, GLib.Variant("b", value))), None,
+                       Gio.DBusCallFlags.NONE, 5000, None, None)
 
     def start_dock_handle(self):
         try:

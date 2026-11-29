@@ -6,6 +6,8 @@ Bluetooth service (BlueZ) directly and answers its pairing questions itself, so 
 helper has to be running. Searching for devices only happens while this page is on screen.
 """
 import os, random, subprocess
+import summit_device
+THIS = summit_device.THIS          # "this iMac", "this computer"
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gio, GLib, Pango
@@ -57,7 +59,7 @@ def explain(err, name, paired):
     if "in progress" in m or "inprogress" in m or "busy" in m:
         return f"Still working on {name}. Give it a few seconds and try again."
     if "profile-unavailable" in m or "not supported" in m:
-        return f"{name} is paired, but it offers nothing this iMac can connect to right now. Turn it off and on again."
+        return f"{name} is paired, but it offers nothing {THIS} can connect to right now. Turn it off and on again."
     short = (err.message.split(":")[-1].strip() if err else "unknown error")
     return f"Couldn't connect to {name} ({short}). Turn it off and on again and retry."
 
@@ -68,7 +70,7 @@ class BluetoothPage(Gtk.Box):
         self.subs = []; self.agent_id = None; self.refresh_id = None; self.searching = False; self.bus = None
         head = Gtk.Box(spacing=12)
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        t.pack_start(label("Bluetooth", "summit-hero"), False, False, 0)
+        t.pack_start(title("Bluetooth"), False, False, 0)          # the same bold heading as every other page
         self.status = label("", "summit-subtle"); t.pack_start(self.status, False, False, 0)
         head.pack_start(t, True, True, 0)
         self.spin = Gtk.Spinner(valign=Gtk.Align.CENTER); head.pack_start(self.spin, False, False, 0)
@@ -192,7 +194,7 @@ class BluetoothPage(Gtk.Box):
         self.switch.handler_block(self.switch_handler); self.switch.set_state(on); self.switch.set_active(on)
         self.switch.set_sensitive(bool(self.adapter)); self.switch.handler_unblock(self.switch_handler)
         if not self.adapter:
-            self.status.set_text("No Bluetooth hardware was found. If this iMac has just started, wait a moment.")
+            self.status.set_text(f"No Bluetooth hardware was found. If {THIS} has just started, wait a moment.")
         elif not on: self.status.set_text("Off")
         else: self.status.set_text("On. Looking for devices while this page is open…" if self.searching else "On")
         (self.spin.start if on and (self.searching or self.busy) else self.spin.stop)()
@@ -251,7 +253,7 @@ class BluetoothPage(Gtk.Box):
             if err and state:      # usually "blocked": the wireless switch is off. Unblock and try once more.
                 subprocess.run(["rfkill", "unblock", "bluetooth"], capture_output=True)
                 self.set_prop(self.adapter, ADAPTER, "Powered", GLib.Variant("b", True), lambda e: (e and self.say(
-                    "Bluetooth couldn't be turned on. Restart the iMac and try again.", Gtk.MessageType.WARNING), self.after_power()))
+                    f"Bluetooth couldn't be turned on. Restart {THIS} and try again.", Gtk.MessageType.WARNING), self.after_power()))
             else: self.after_power()
         self.set_prop(self.adapter, ADAPTER, "Powered", GLib.Variant("b", bool(state)), done)
         return True
@@ -345,7 +347,7 @@ class BluetoothPage(Gtk.Box):
             elif self.ask(f"Pair with {name}? It shows the code {args[1]:06d}."): inv.return_value(None)
             else: reject()
         elif method in ("RequestAuthorization", "AuthorizeService"):
-            if self.ours(dev) or self.ask(f"Allow {name} to connect to this iMac?"): inv.return_value(None)
+            if self.ours(dev) or self.ask(f"Allow {name} to connect to {THIS}?"): inv.return_value(None)
             else: reject()
         elif method == "RequestPasskey":
             reject()

@@ -332,6 +332,9 @@ menu menuitem:hover, .menu menuitem:hover {{ background-color: @summit_accent; c
 menu menuitem:hover label, menu menuitem:hover accelerator {{ color: @summit_onaccent; }}
 tooltip, tooltip.background {{ border-radius: 9px; }}
 
+/* Terminal: a little room between the text and the window's edges */
+vte-terminal {{ padding: 6px 8px; }}
+
 /* desktop labels stay readable on colourful wallpapers */
 XfdesktopIconView.view {{ color: #ffffff; text-shadow: 0 1px 3px rgba(0,0,0,0.75); }}
 XfdesktopIconView.view:active {{ background-color: alpha(@summit_accent, 0.55); border-radius: 8px; }}

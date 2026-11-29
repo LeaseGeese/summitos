@@ -30,8 +30,28 @@ def sh(*a, **kw):
         return R()
 
 import summit_look                      # /usr/local/lib/summitos/summit_look.py, next to this file
+import summit_device                    # "this iMac", "this MacBook Pro", "this computer"
+THIS = summit_device.THIS
+SUMMIT_UPDATE = "/usr/local/sbin/summit-update"     # not on a normal user's PATH, so always by its full name
 def appearance():
     return summit_look.get()
+
+def wait_for(fn, *a, **kw):
+    """Run a slow call that doesn't touch the window (an administrator password prompt, a status program)
+    on its own thread while this window keeps drawing and answering, and return what it returned."""
+    box = {}; loop = GLib.MainLoop()
+    def work():
+        try: box["r"] = fn(*a, **kw)
+        except Exception as e: box["e"] = e
+        GLib.idle_add(loop.quit)
+    threading.Thread(target=work, daemon=True).start()
+    loop.run()
+    if "e" in box: raise box["e"]
+    return box["r"]
+
+def in_background(work, then):
+    """work() on its own thread, then then(result) back in the window."""
+    threading.Thread(target=lambda: GLib.idle_add(lambda r: (then(r), False)[1], work()), daemon=True).start()
 
 _live_css = None
 def reload_css():
@@ -90,7 +110,8 @@ def rounded_thumb(path, w, h, radius=12):
         pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, w, h, False)
     except GLib.Error:
         return Gtk.Image.new_from_icon_name("image-missing", Gtk.IconSize.DIALOG)
-    da = Gtk.DrawingArea(); da.set_size_request(w, h)
+    # exactly w x h and centred in its tile: a wider allocation would draw the picture flush left
+    da = Gtk.DrawingArea(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); da.set_size_request(w, h)
     def draw(_w, cr):
         import math
         r = radius
@@ -120,7 +141,7 @@ class AppearancePage(Gtk.Box):
             btn = Gtk.ToggleButton(relief=Gtk.ReliefStyle.NONE); btn.get_style_context().add_class("summit-pick")
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             if key == "auto":
-                pic = Gtk.Box(); pic.pack_start(rounded_thumb(f"{WALLS}/thumbs/summit-summit-light.png", 70, 88, 10), False, False, 0)
+                pic = Gtk.Box(halign=Gtk.Align.CENTER); pic.pack_start(rounded_thumb(f"{WALLS}/thumbs/summit-summit-light.png", 70, 88, 10), False, False, 0)
                 pic.pack_start(rounded_thumb(f"{WALLS}/thumbs/summit-summit-dark.png", 70, 88, 10), False, False, 0)
             else:
                 pic = rounded_thumb(f"{WALLS}/thumbs/summit-summit-{key}.png", 140, 88, 10)
@@ -412,21 +433,34 @@ class SwitchRow(Gtk.Box):
         self.pack_start(img, False, False, 0)
         txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         txt.pack_start(label(f"<b>{GLib.markup_escape_text(title)}</b>", markup=True), False, False, 0)
-        txt.pack_start(label(f"<small>{subtitle}</small>", "summit-subtle", markup=True), False, False, 0)
+        self.sub = label(f"<small>{subtitle}</small>", "summit-subtle", markup=True); txt.pack_start(self.sub, False, False, 0)
         if extra: txt.pack_start(extra, False, False, 4)
         self.pack_start(txt, True, True, 0)
-        self.switch = Gtk.Switch(active=on, valign=Gtk.Align.CENTER); self._busy = False
+        self.switch = Gtk.Switch(active=on, valign=Gtk.Align.CENTER); self._state = bool(on)
         self.switch.connect("notify::active", self._flip, toggled)
         self.pack_end(self.switch, False, False, 0)
     def _flip(self, sw, _p, cb):
-        if self._busy: return
-        if cb(sw.get_active()) is False:
-            self._busy = True; sw.set_active(not sw.get_active()); self._busy = False
+        want = sw.get_active()
+        # Only a real change runs the action. Putting the switch back after a cancelled or failed change is not
+        # one: GTK reports that move a moment later, after this handler has finished, and treating it as a new
+        # change would ask again (for a password, or to turn the opposite way) in an endless loop.
+        if want == self._state: return
+        # the switch rests while its change is under way (a password prompt can take a while)
+        sw.set_sensitive(False)
+        try: ok = cb(want)
+        finally: sw.set_sensitive(True)
+        if ok is False: self.set_quietly(self._state)
+        else: self._state = want
+    def set_quietly(self, on):
+        """Move the switch without running its action."""
+        self._state = bool(on); self.switch.set_active(self._state)
+    def set_subtitle(self, markup):
+        self.sub.set_markup(f"<small>{markup}</small>")
 
 class SharingPage(Gtk.Box):
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.pack_start(card(section("Sharing", f"Your Mac finds this iMac as {HOST}.local on the same Wi-Fi. Everything here is off until you turn it on.")), False, False, 0)
+        self.pack_start(card(section("Sharing", f"Your Mac finds {THIS} as {HOST}.local on the same Wi-Fi. Everything here is off until you turn it on.")), False, False, 0)
         self.pack_start(self.apple_card(), False, False, 0)
         self.tm_spin = Gtk.SpinButton.new_with_range(50, 4000, 50); self.tm_spin.set_value(300)
         tm = Gtk.Box(spacing=8)
@@ -436,7 +470,7 @@ class SharingPage(Gtk.Box):
         rows = [
             SwitchRow("folder-remote", "File Sharing", f"Your Mac: Finder → Network → <b>{HOST}</b>, or Go → Connect to Server → <tt>smb://{HOST}.local</tt>. Sign in as <b>{USER}</b>. Backups are stored {where}.", active("smbd"), self.toggle_files, tm),
             SwitchRow("preferences-desktop-remote-desktop", "Screen Sharing", f"Your Mac: Finder → Network → <b>{HOST}</b> → Share Screen.", os.path.exists(autostart_path("screen-sharing")), self.toggle_screen),
-            SwitchRow("video-display", "AirPlay Receiver", "Your Mac: Control Center → Screen Mirroring → pick this iMac.", os.path.exists(autostart_path("airplay")), self.toggle_airplay),
+            SwitchRow("video-display", "AirPlay Receiver", f"Your Mac: Control Center → Screen Mirroring → pick {THIS}.", os.path.exists(autostart_path("airplay")), self.toggle_airplay),
             SwitchRow("input-keyboard", "Keyboard & Mouse Sharing", "Use your MacBook's keyboard and trackpad here, with a shared clipboard. Install <b>Deskflow</b> on the Mac and make it the server; here choose <i>Client</i>.", os.path.exists(autostart_path("barrier")), self.toggle_barrier),
             SwitchRow("utilities-terminal", "Remote Login (SSH)", f"From Terminal on your Mac: <tt>ssh {USER}@{HOST}.local</tt>", active("ssh"), self.toggle_ssh),
         ]
@@ -536,7 +570,7 @@ class SharingPage(Gtk.Box):
             pw = e1.get_text(); d.destroy(); return pw
 
     def helper(self, *args, stdin=None):
-        r = sh("pkexec", "/usr/local/libexec/summit-connect-helper", *args, input=stdin, timeout=120)
+        r = wait_for(sh, "pkexec", "/usr/local/libexec/summit-connect-helper", *args, input=stdin, timeout=120)
         if r.returncode in (126, 127): return False
         if r.returncode != 0:
             m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.ERROR,
@@ -602,19 +636,34 @@ class SecurityPage(Gtk.Box):
         self.pack_start(card(section("Privacy & Security",
             "Summit blocks other devices from connecting to this computer, checks every Summit update before installing it, "
             "and installs Debian's security fixes by itself every day.")), False, False, 0)
+        # Each reading below runs a small program, so the page shows at once and fills itself in a moment later.
         # --- firewall
-        fw = self.firewall_state()
-        self.fw_row = SwitchRow("security-high", "Firewall", self.firewall_text(fw), fw["state"] == "on", self.toggle_firewall)
+        self.fw_row = SwitchRow("security-high", "Firewall", "Checking…", True, self.toggle_firewall)
+        self.fw_row.switch.set_sensitive(False)
         self.pack_start(card(self.fw_row), False, False, 0)
         # --- home folder encryption
         self.enc_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.pack_start(card(self.enc_box), False, False, 0)
-        self.refresh_encryption()
-        # --- updates
-        up = json.loads(sh("summit-update", "status").stdout or "{}")
+        self.show_encryption({"state": "checking"})
+        # --- updates, security fixes, kernel
+        self.status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        # (a wrapping text from the start: GTK decides once how a card measures its height, and a card that starts
+        # out empty would never grow to fit the rows that arrive later)
+        self.status_box.pack_start(label("Checking…", "summit-subtle"), False, False, 0)
+        self.pack_start(card(self.status_box), False, False, 0)
+        def read():
+            try: up = json.loads(sh(SUMMIT_UPDATE, "status").stdout or "{}")
+            except ValueError: up = {}
+            return self.firewall_state(), self.encryption_state(), up
+        in_background(read, lambda r: self.fill(*r))
+
+    def fill(self, fw, enc, up):
+        self.fw_row.set_quietly(fw["state"] == "on"); self.fw_row.set_subtitle(self.firewall_text(fw))
+        self.fw_row.switch.set_sensitive(True)
+        self.show_encryption(enc)
         signed = bool(up.get("signed_updates"))
         auto = os.path.exists("/etc/apt/apt.conf.d/20summit-auto-upgrades") and os.path.exists("/usr/bin/unattended-upgrade")
-        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for c in self.status_box.get_children(): c.destroy()
         for ok, title, text in (
             (signed, "Signed Summit updates", "Every Summit update carries a digital signature. This computer checks it, and checks every file "
                      "against it, before anything is installed. An update that was altered on the way, or that did not come from Summit, is refused."
@@ -623,13 +672,15 @@ class SecurityPage(Gtk.Box):
                    "background every day." if auto else "Turned off."),
             self.kernel_row()):
             r = Gtk.Box(spacing=14)
-            img = Gtk.Image.new_from_icon_name("emblem-ok-symbolic" if ok else "dialog-warning-symbolic", Gtk.IconSize.DND); img.set_pixel_size(24)
+            # the same 32-pixel column as the rows above, so every title on the page lines up
+            img = Gtk.Image.new_from_icon_name("emblem-ok-symbolic" if ok else "dialog-warning-symbolic", Gtk.IconSize.DND)
+            img.set_pixel_size(22); img.set_size_request(32, -1)
             r.pack_start(img, False, False, 0)
             t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             t.pack_start(label(f"<b>{title}</b>", markup=True), False, False, 0)
             t.pack_start(label(f"<small>{GLib.markup_escape_text(text)}</small>", "summit-subtle", markup=True), False, False, 0)
-            r.pack_start(t, True, True, 0); rows.pack_start(r, False, False, 0)
-        self.pack_start(card(rows), False, False, 0)
+            r.pack_start(t, True, True, 0); self.status_box.pack_start(r, False, False, 0)
+        self.status_box.show_all()
 
     def kernel_row(self):
         """(ok, title, text) for the system kernel, from what summit-kernel last did."""
@@ -673,7 +724,7 @@ class SecurityPage(Gtk.Box):
             m.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Turn Off", Gtk.ResponseType.OK)
             go = m.run() == Gtk.ResponseType.OK; m.destroy()
             if not go: return False
-        r = sh("pkexec", SEC_HELPER, "firewall-on" if on else "firewall-off", timeout=60)
+        r = wait_for(sh, "pkexec", SEC_HELPER, "firewall-on" if on else "firewall-off", timeout=60)
         ok = r.returncode == 0
         GLib.timeout_add(300, self.update_firewall_text)
         if not ok and r.returncode not in (126, 127):
@@ -681,17 +732,19 @@ class SecurityPage(Gtk.Box):
         return ok
 
     def update_firewall_text(self):
-        fw = self.firewall_state()
-        sub = self.fw_row.get_children()[1].get_children()[1]
-        sub.set_markup(f"<small>{self.firewall_text(fw)}</small>")
+        in_background(self.firewall_state, lambda fw: self.fw_row.set_subtitle(self.firewall_text(fw)))
         return False
 
     # ---- home folder encryption
+    def encryption_state(self):
+        try: return json.loads(sh(ENCRYPT, "status").stdout)
+        except ValueError: return {"state": "unavailable"}
+
     def refresh_encryption(self):
+        in_background(self.encryption_state, self.show_encryption)
+
+    def show_encryption(self, st):
         for c in self.enc_box.get_children(): c.destroy()
-        r = sh(ENCRYPT, "status")
-        try: st = json.loads(r.stdout)
-        except ValueError: st = {"state": "unavailable"}
         state = st.get("state")
         head = Gtk.Box(spacing=14)
         img = Gtk.Image.new_from_icon_name("dialog-password", Gtk.IconSize.DND); img.set_pixel_size(32)
@@ -709,6 +762,8 @@ class SecurityPage(Gtk.Box):
         elif state == "off":
             msg = ("<b>Off.</b> Encrypt your home folder so your documents, photos, browser data and passwords cannot be read "
                    "if this computer or its drive is stolen. You will need your login password and a few minutes; you are signed out while your files are moved.")
+        elif state == "checking":
+            msg = "Checking…"
         else:
             msg = "Not available on this computer."
         if st.get("error"): msg += "\n<b>Last attempt:</b> " + GLib.markup_escape_text(st["error"])
@@ -719,9 +774,11 @@ class SecurityPage(Gtk.Box):
             head.pack_end(b, False, False, 0)
         elif state == "prepared":
             b = Gtk.Button(label="Cancel", valign=Gtk.Align.CENTER)
-            b.connect("clicked", lambda *_: (sh("pkexec", SEC_HELPER, "encrypt-cancel", timeout=120), self.refresh_encryption()))
+            b.connect("clicked", lambda b: (b.set_sensitive(False), wait_for(sh, "pkexec", SEC_HELPER, "encrypt-cancel", timeout=120),
+                                            self.refresh_encryption()))
             head.pack_end(b, False, False, 0)
         self.enc_box.pack_start(head, False, False, 0); self.enc_box.show_all()
+        return False
 
     def encrypt(self):
         top = self.get_toplevel()
@@ -743,8 +800,9 @@ class SecurityPage(Gtk.Box):
             pw = e.get_text()
             if not pw: continue
             err.set_text("Checking… (Summit asks for an administrator's password next)")
-            while Gtk.events_pending(): Gtk.main_iteration()
-            r = sh("pkexec", SEC_HELPER, "encrypt-start", input=pw + "\n", timeout=600)
+            d.set_response_sensitive(Gtk.ResponseType.OK, False)
+            r = wait_for(sh, "pkexec", SEC_HELPER, "encrypt-start", input=pw + "\n", timeout=600)
+            d.set_response_sensitive(Gtk.ResponseType.OK, True)
             if r.returncode in (126, 127): err.set_text(""); continue
             if r.returncode == 2 and "not right" in (r.stderr or ""):
                 err.set_text("That password is not right."); e.set_text(""); continue
@@ -776,8 +834,8 @@ class SecurityPage(Gtk.Box):
         d.show_all()
         resp = d.run(); d.destroy()
         if resp != Gtk.ResponseType.OK:
-            sh("pkexec", SEC_HELPER, "encrypt-cancel", timeout=120); self.refresh_encryption(); return
-        r = sh("pkexec", SEC_HELPER, "encrypt-finish", timeout=120)
+            wait_for(sh, "pkexec", SEC_HELPER, "encrypt-cancel", timeout=120); self.refresh_encryption(); return
+        r = wait_for(sh, "pkexec", SEC_HELPER, "encrypt-finish", timeout=120)
         if r.returncode != 0:
             self.error("Encryption could not be finished", r.stderr); self.refresh_encryption()
 
@@ -906,7 +964,13 @@ class UpdatePage(Gtk.Box):
             self.title.set_text(f"Summit OS {av.get('version')} is available")
             self.sub.set_text(f"You have Summit OS {ver}.")
         elif stat.get("state") == "error":
-            self.title.set_text(f"Summit OS {ver}"); self.sub.set_text(stat.get("message", "") + " " + (stat.get("error", "") or "")[:140])
+            # in plain words; the technical reason is in Show Log
+            msg = stat.get("message") or "Something went wrong."
+            if msg.startswith("Couldn't reach"):
+                msg += f" Check that {THIS} is online. Summit tries again by itself."
+            else:
+                msg += " Show Log has the details."
+            self.title.set_text(f"Summit OS {ver}"); self.sub.set_text(msg)
         else:
             self.title.set_text(f"Summit OS {ver}")
             self.sub.set_text(("Up to date · " if stat.get("state") in ("idle", "installed") else "") + f"Last checked {ago(stat.get('last_check'))}")
@@ -952,7 +1016,7 @@ class UpdatePage(Gtk.Box):
         if r == Gtk.ResponseType.OK:
             threading.Thread(target=lambda: sh("pkexec", "/usr/local/sbin/summit-update", "rollback", timeout=600), daemon=True).start()
     def on_log(self, _b):
-        txt = sh("summit-update", "log").stdout or "No activity yet."
+        txt = sh(SUMMIT_UPDATE, "log").stdout or "No activity yet."
         d = Gtk.Dialog(title="Software Update Log", transient_for=self.get_toplevel(), modal=True); d.add_button("Close", Gtk.ResponseType.CLOSE)
         d.set_default_size(720, 420)
         tv = Gtk.TextView(editable=False, monospace=True); tv.get_buffer().set_text(txt)
@@ -965,12 +1029,28 @@ def read(p):
     try: return open(p).read().strip()
     except OSError: return ""
 
+VENDOR_NAMES = {"dell inc.": "Dell", "hewlett-packard": "HP", "hp": "HP", "lenovo": "Lenovo", "asustek computer inc.": "ASUS",
+                "acer": "Acer", "micro-star international co., ltd.": "MSI", "samsung electronics co., ltd.": "Samsung",
+                "toshiba": "Toshiba", "fujitsu": "Fujitsu", "sony corporation": "Sony", "microsoft corporation": "Microsoft"}
+PLACEHOLDERS = ("to be filled", "system product name", "default string", "not specified", "not applicable", "o.e.m", "system manufacturer")
+def model_name():
+    """The computer's model in the words its maker uses: the Mac's marketing name, or "Dell OptiPlex 7010"."""
+    prod = summit_device.PRODUCT
+    if prod in MODELS: return MODELS[prod]
+    if summit_device.IS_MAC: return f"{summit_device.KIND} ({prod})" if prod else "Mac"     # "MacBook Pro (MacBookPro11,1)"
+    vendor_raw = summit_device.VENDOR
+    if vendor_raw.lower() == "lenovo":                       # Lenovo keeps the readable name (ThinkPad X250) here
+        prod = read("/sys/class/dmi/id/product_version") or prod
+    junk = lambda s: not s or s.lower() in ("none", "type1", "system", "computer") or any(p in s.lower() for p in PLACEHOLDERS)
+    if junk(prod): return "Computer"
+    vendor = VENDOR_NAMES.get(vendor_raw.lower(), "" if junk(vendor_raw) else vendor_raw)
+    return prod if not vendor or prod.lower().startswith(vendor.lower()) else f"{vendor} {prod}"
+
 class AboutPage(Gtk.Box):
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         logo = Gtk.Image.new_from_icon_name("summitos", Gtk.IconSize.DIALOG); logo.set_pixel_size(112)
-        prod = read("/sys/class/dmi/id/product_name")
-        model = MODELS.get(prod, prod or "Computer")
+        model = model_name()
         cpu = next((l.split(":", 1)[1].strip() for l in read("/proc/cpuinfo").splitlines() if l.startswith("model name")), "")
         cpu = re.sub(r"\s+", " ", cpu.replace("(R)", "").replace("(TM)", "").replace("CPU ", ""))
         mem = next((int(l.split()[1]) for l in read("/proc/meminfo").splitlines() if l.startswith("MemTotal")), 0)
@@ -982,7 +1062,7 @@ class AboutPage(Gtk.Box):
         dmodel = sh("lsblk", "-dno", "MODEL", f"/dev/{disk}").stdout.strip() if disk else ""
         ver = next((l.split("=", 1)[1].strip('"') for l in read("/etc/os-release").splitlines() if l.startswith("PRETTY_NAME=")), "Summit OS")
         grid = Gtk.Grid(column_spacing=18, row_spacing=6, halign=Gtk.Align.CENTER)
-        rows = [("Chip", cpu), ("Memory", f"{round(mem / 1048576)} GB"), ("Graphics", gpu or "Intel graphics"),
+        rows = [("Processor", cpu), ("Memory", f"{round(mem / 1048576)} GB"), ("Graphics", gpu or "Intel graphics"),
                 ("Startup disk", dmodel or "—"), ("Name", f"{HOST}.local")]
         for i, (k, v) in enumerate(rows):
             grid.attach(label(k, "summit-subtle", xalign=1, wrap=False), 0, i, 1, 1)
@@ -1012,7 +1092,7 @@ class Settings(Gtk.Window):
              ("sharing", "Sharing", "folder-remote"), ("security", "Privacy & Security", "security-high"),
              ("bluetooth", "Bluetooth", "bluetooth"),
              ("update", "Software Update", "summit-update"),
-             ("about", "About This iMac", "summitos")]
+             ("about", summit_device.ABOUT, "summitos")]
     def __init__(self, page="appearance"):
         super().__init__(title="Settings")
         self.set_wmclass("summit-settings", "Summit-settings")
@@ -1098,7 +1178,7 @@ class Welcome(Gtk.Window):
     def hello(self):
         logo = Gtk.Image.new_from_icon_name("summitos", Gtk.IconSize.DIALOG); logo.set_pixel_size(128)
         return self.page(logo, label("Welcome to Summit", "summit-hero", xalign=0.5),
-                         label("Let's make this iMac yours. It takes less than a minute.", "summit-subtle", xalign=0.5))
+                         label(f"Let's make {THIS} yours. It takes less than a minute.", "summit-subtle", xalign=0.5))
     def look(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         b.pack_start(label("Choose your look", "summit-hero"), False, False, 8)
@@ -1108,16 +1188,21 @@ class Welcome(Gtk.Window):
     def storage(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         b.pack_start(label("Your internal hard drive", "summit-hero"), False, False, 8)
-        b.pack_start(label("Summit runs from your SSD. Your iMac's internal hard drive can become “iMac HD” for "
+        b.pack_start(label(f"Summit runs from your SSD. Your {summit_device.KIND}'s internal hard drive can become “iMac HD” for "
                            "Documents, Downloads, Pictures, Music, Videos and Time Machine backups. You can also do this later "
                            "in Settings → Storage.", "summit-subtle"), False, False, 6)
         b.pack_start(StoragePage(header=False), False, False, 0)
         b.set_margin_start(36); b.set_margin_end(36); b.set_margin_top(28)
         sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); sc.add(b); return sc
     def done(self):
-        tips = label("<b>⌘ Space</b>  Spotlight search\n<b>⌘ A</b>  Launchpad, all your apps\n"
-                     "<b>Control Center</b>  the switches icon in the menu bar\n<b>Settings</b>  the gear in the dock",
-                     xalign=0.5, markup=True)
+        # two neat columns: what to press on the right edge of the left column, what it does on the left of the right one
+        tips = Gtk.Grid(column_spacing=16, row_spacing=10, halign=Gtk.Align.CENTER, margin_top=8)
+        for i, (key, what) in enumerate((("⌘ Space", "Spotlight: find apps, files and settings"),
+                                         ("⌘ A", "Launchpad: all your apps"),
+                                         ("Control Center", "the switches icon in the menu bar"),
+                                         ("Settings", "the gear in the Dock"))):
+            tips.attach(label(f"<b>{GLib.markup_escape_text(key)}</b>", markup=True, xalign=1, wrap=False), 0, i, 1, 1)
+            tips.attach(label(what, "summit-subtle", xalign=0, wrap=False), 1, i, 1, 1)
         return self.page(label("You're all set", "summit-hero", xalign=0.5), tips)
     def go(self, d):
         if self.i + d >= len(self.steps): self.finish(); return

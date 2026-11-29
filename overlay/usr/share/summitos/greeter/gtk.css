@@ -17,4 +17,8 @@
 #prompt_entry:focus { border-color: #1A73E8; box-shadow: 0 0 0 3px rgba(26,115,232,0.25); }
 #login_button { border-radius: 12px; min-height: 36px; background-image: none; background-color: #1A73E8; color: #ffffff; border: none; font-weight: 600; }
 #login_button:hover { background-color: #3a86f0; }
+#login_button label { color: #ffffff; }
+/* the buttons keep the same distance from the edges as the fields above them */
+#login_button { margin: 0 16px 16px 0; padding: 0 18px; }
+#cancel_button { margin: 0 0 16px 16px; }
 #cancel_button { border-radius: 12px; }
