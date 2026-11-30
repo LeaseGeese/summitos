@@ -1,7 +1,7 @@
 summit-update-manifest 2
 build 20101
-signed 1796030293
-branch summit-2-beta
+signed 1796030303
+branch summit-2
 566c0f9cef3a58e2f0782b45baa9def2a07a02a22a81c0b2dee7108551009849 x  hooks/post-install.sh
 287ddba145d7e0e6cd63a1634edf691c994b13088769e9b5f53441e8929e53b4 x  hooks/user.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 -  overlay/etc/NetworkManager/conf.d/10-globally-managed-devices.conf
