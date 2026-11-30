@@ -10,15 +10,15 @@ navigation: widget
 strings:
     productName:         Summit OS
     shortProductName:    Summit
-    version:             2.0
-    shortVersion:        2.0
-    versionedName:       Summit OS 2.0
-    shortVersionedName:  Summit 2.0
+    version:             2.1
+    shortVersion:        2.1
+    versionedName:       Summit OS 2.1
+    shortVersionedName:  Summit 2.1
     bootloaderEntryName: SummitOS
-    productUrl:          https://ubuntu.com
-    supportUrl:          https://ubuntu.com
-    knownIssuesUrl:      https://ubuntu.com
-    releaseNotesUrl:     https://ubuntu.com
+    productUrl:          https://leasegeese.github.io/summitos/
+    supportUrl:          https://github.com/LeaseGeese/summitos/issues
+    knownIssuesUrl:      https://github.com/LeaseGeese/summitos/blob/summit-2/docs/INSTALL.md
+    releaseNotesUrl:     https://github.com/LeaseGeese/summitos/releases
 images:
     productLogo:         "logo.png"
     productIcon:         "logo.png"

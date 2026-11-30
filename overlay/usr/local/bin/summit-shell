@@ -1,8 +1,8 @@
 #!/usr/bin/python3
-"""summit-shell: Spotlight, Launchpad and Control Center in one small background process,
+"""summit-shell: Search, Apps and Control Center in one small background process,
 so they open instantly. Controlled with `summit-shell-ctl spotlight|launchpad|control-center`."""
 import os, sys, re, math, ast, operator, threading, time, subprocess, importlib.machinery, importlib.util
-# apps installed from the App Store (Flatpak) must show up at once, even before the next login
+# apps installed from the Summit Store (Flatpak) must show up at once, even before the next login
 _dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
 for _d in (os.path.expanduser("~/.local/share/flatpak/exports/share"), "/var/lib/flatpak/exports/share"):
     if _d not in _dirs.split(":"):
@@ -17,9 +17,9 @@ import cairo
 sys.path.insert(0, "/usr/local/lib/summitos")
 try:
     import summit_device
-    ABOUT = summit_device.ABOUT
+    ABOUT, HD_NAME = summit_device.ABOUT, summit_device.HD_NAME
 except ImportError:
-    ABOUT = "About This iMac"
+    ABOUT, HD_NAME = "About This iMac", "iMac HD"
 
 HOME = os.path.expanduser("~")
 APP_ID = "org.summitos.Shell"
@@ -28,7 +28,7 @@ LAUNCHPAD_CATS = {"Network", "WebBrowser", "Office", "Graphics", "AudioVideo", "
                   "Game", "Education", "System", "FileManager", "TerminalEmulator", "TextEditor", "Calculator"}
 HIDE_IDS = {"x11vnc.desktop", "summit-control-center.desktop", "summit-spotlight.desktop", "summit-launchpad.desktop",
             "barrier.desktop"}
-# Technical or duplicate entries Spotlight never shows (Summit Settings covers them)
+# Technical or duplicate entries Search never shows (Summit Settings covers them)
 SPOTLIGHT_HIDE = {"xfce4-settings-editor.desktop", "xfce-settings-manager.desktop", "org.xfce.PanelProfiles.desktop",
     "panel-preferences.desktop", "xfce-wmtweaks-settings.desktop", "xfce-workspaces-settings.desktop", "xfce-wm-settings.desktop",
     "xfce4-clipman-settings.desktop", "xfce4-clipman.desktop", "xfce4-color-settings.desktop", "org.xfce.mousepad-settings.desktop",
@@ -41,11 +41,11 @@ def is_system_setting(a):
     return bool(cats & {"X-XFCE-SettingsDialog", "DesktopSettings", "HardwareSettings"}) and a.get_id() != "summit-settings.desktop"
 SETTINGS_PAGES = [("Personalize", "Appearance: your picture and name, dark mode, accent colour, wallpaper, motion, glass, text size, dock", "appearance", "preferences-desktop-theme"),
                   ("Memory", "Compressed memory, swap on the SSD", "storage", "media-flash"),
-                  ("Storage", "Drives, free space, set up iMac HD", "storage", "drive-harddisk"),
+                  ("Storage", f"Drives, free space, set up {HD_NAME}", "storage", "drive-harddisk"),
                   ("Sharing", "File Sharing, Screen Sharing, AirPlay, Time Machine, SSH", "sharing", "folder-remote"),
-                  ("Software Update", "Updates, live testing, roll back, version", "update", "summit-update"),
+                  ("Software Update", "Updates, beta updates, live testing, roll back, version", "update", "summit-update"),
                   (ABOUT, "Model, processor, memory, startup disk", "about", "summitos")]
-# System panels that are hidden from Launchpad but still worth finding by name
+# System panels that are hidden from Apps but still worth finding by name
 SYSTEM_PANELS = [("Displays", "Resolution, arrangement, scaling", ["xfce4-display-settings"], "preferences-desktop-display"),
                  ("Keyboard", "Shortcuts, layout, key repeat", ["xfce4-keyboard-settings"], "preferences-desktop-keyboard"),
                  ("Mouse & Trackpad", "Scrolling, momentum, gestures, pointer speed", ["summit-settings", "--page", "mouse"], "preferences-desktop-peripherals"),
@@ -110,7 +110,7 @@ def calc(expr):
         return None
 
 class FileIndex:
-    """Small, lazy index of file and folder names in your home folder (and iMac HD)."""
+    """Small, lazy index of file and folder names in your home folder (and the storage drive, such as iMac HD)."""
     def __init__(self):
         self.items = []; self.built = 0
     def refresh(self):
@@ -147,7 +147,7 @@ def glassify(win, wmclass):
         cr.set_operator(0); cr.paint(); cr.set_operator(2); return False
     win.connect("draw", draw)
 
-# ------------------------------------------------------------------ Spotlight
+# ------------------------------------------------------------------ Search
 class Spotlight(Gtk.Window):
     def __init__(self, shell):
         super().__init__(type=Gtk.WindowType.TOPLEVEL, title="Spotlight")
@@ -259,9 +259,9 @@ class Spotlight(Gtk.Window):
         elif kind == "copy":
             cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD); cb.set_text(val.replace(",", ""), -1); cb.store()
 
-# ------------------------------------------------------------------ Launchpad
+# ------------------------------------------------------------------ Apps
 class LpIcon(Gtk.DrawingArea):
-    """A Launchpad icon that grows a little, smoothly, under the pointer: drawn at BASE px, up to BASE * MAX."""
+    """An Apps icon that grows a little, smoothly, under the pointer: drawn at BASE px, up to BASE * MAX."""
     BASE = 80; MAX = 1.13
     def __init__(self, gicon):
         super().__init__()
@@ -421,7 +421,7 @@ class Launchpad(Gtk.Window):
         self.present_with_time(Gtk.get_current_event_time() or Gdk.CURRENT_TIME); self.entry.grab_focus()
 
     def fit_rows(self, screen_h):
-        """Space the rows the way a Mac's Launchpad page does, five rows down the screen, however few apps there are
+        """Space the rows the way a Mac's app grid does, five rows down the screen, however few apps there are
         (instead of a tight block under the search field)."""
         tiles = [c.get_preferred_height()[1] for c in self.flow.get_children()]
         if not tiles: return
@@ -434,7 +434,7 @@ class Launchpad(Gtk.Window):
         sel = self.flow.get_selected_children()
         if sel: self.on_child(self.flow, sel[0])
     def on_bg_click(self, w, e):
-        # clicking the empty background closes Launchpad, like on a Mac (a click on an app or the search box is theirs)
+        # clicking the empty background closes Apps, like on a Mac (a click on an app or the search box is theirs)
         if e.button != 1: return False
         px, py = self.get_pointer()
         t = self.entry.translate_coordinates(self, 0, 0); a = self.entry.get_allocation()
@@ -595,7 +595,7 @@ class Shell(Gtk.Application):
         self.app_list = apps()
         self.appmon = Gio.AppInfoMonitor.get(); self.appmon.connect("changed", lambda *_: self.reload_apps())
         self.spot = Spotlight(self); self.spot.set_application(self)
-        self._pad = None          # Launchpad is built while the computer is idle after sign-in, so its first opening is instant too
+        self._pad = None          # Apps is built while the computer is idle after sign-in, so its first opening is instant too
         GLib.timeout_add_seconds(10, lambda: (GLib.idle_add(lambda: (self.pad, False)[1], priority=GLib.PRIORITY_LOW), False)[1])
         self.dock_handle = None; GLib.timeout_add_seconds(4, self.start_dock_handle)     # drag the Dock's ends to resize it
         self.keep_app_name_left()

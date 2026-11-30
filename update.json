@@ -1,13 +1,12 @@
 {
-  "version": "2.1.0",
-  "build": 20100,
-  "restart": "reboot",
+  "version": "2.1.1",
+  "build": 20101,
+  "restart": "session",
   "notes": [
-    "Personalize (Settings): your picture and name at the top, the same ones the sign-in screen and the Summit menu show. Pick a photo, a monogram of your initials, a Summit picture or an emoji",
-    "A hello when you sign in: \"Good evening\", your name and your picture float in for a moment, then drift away (switch it off or preview it in Personalize)",
-    "Smoother motion: windows, menus, Launchpad, Control Center, notifications and the Dock now glide in and settle softly instead of snapping. Choose Calm, Balanced, Brisk or Reduced in Personalize",
-    "Your own wallpaper photo gets a night version of itself for Dark mode, and the new colour-wheel swatch makes the accent colour follow your wallpaper",
-    "Memory: compressed memory first, then the SSD for what is used least, the way a Mac does it, so apps aren't closed when memory runs out (Settings → Storage; off while a home folder is encrypted). Takes effect after the restart",
-    "Also: the app name no longer jumps at sign-in, the menu bar says \"Summit\" while its menus are open, and the Welcome window has a \"This is you\" step"
+    "Summit is ready for other computers: a download page, an install guide, and a USB image that also starts PCs with Secure Boot switched on",
+    "Check This Computer (in Apps and in Settings → About, and the first thing the USB image shows): what works on this computer, in plain words, from graphics, Wi-Fi and sound to the battery and drives",
+    "Summit's own names: the Summit Store, Apps and Search",
+    "Beta updates (Settings → Software Update): get new versions of Summit first. Computers that ran Summit before this version start out on beta updates; switch it off to get only versions that have been tested",
+    "Also: About names many more Mac models, keyboard tips show the Windows key on PC keyboards, and the second-drive feature is named after the computer (\"MacBook Pro HD\", or \"Storage\" on a PC)"
   ]
 }

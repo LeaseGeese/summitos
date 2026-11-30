@@ -1,5 +1,5 @@
 [Unit]
-Description=Update App Store apps (Flathub)
+Description=Update Summit Store apps (Flathub)
 After=network-online.target
 
 [Service]

@@ -66,6 +66,20 @@ does not cover. Introduced in 2.0.4.
   snapshot.debian.org, which keeps every package).
 - A kernel without Summit's Wi-Fi driver is removed (never the running one). Two kernels are kept.
 
+## Secure Boot (from 2.1.1)
+
+- The USB image, and computers installed from it, start through `shim` signed by Microsoft's third-party
+  UEFI certificate authority, then GRUB and the kernel signed by Debian (the same chain Debian uses), so PCs
+  can keep Secure Boot switched on. The installer runs `summit-grub-install`, which asks `grub-install` for
+  this chain on every UEFI computer, whether or not Secure Boot is on at the time.
+- With Secure Boot on, the kernel runs in lockdown (integrity) mode and loads only signed modules. Summit's
+  two drivers of its own, Broadcom `wl` Wi-Fi and Magic Mouse scrolling, are not signed and don't load then;
+  they matter on Macs, which have no Secure Boot of this kind, and on the few PCs with those Broadcom cards
+  (Check This Computer explains it when it applies).
+- `summit-efi-sync` keeps the drive's fallback boot folder (`EFI/BOOT`) a copy of the newest boot loader, for
+  Macs and for firmware that forgets boot entries.
+- Computers installed before 2.1.1 keep the boot loader they have.
+
 ## Home folder encryption (`/usr/local/sbin/summit-encrypt-home`)
 
 - Per account, opt-in from Settings. Linux's own file encryption (fscrypt, AES-256-XTS for contents,

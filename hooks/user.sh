@@ -9,7 +9,7 @@ case ":$cur:" in
   *:summit-gtk-module:*) ;;
   *) xfconf-query -c xsettings -p /Gtk/Modules -n -t string -s "${cur:+$cur:}summit-gtk-module" ;;
 esac
-# 1.23.0: App Store in the dock, right after Launchpad (once; if you remove it, it stays removed)
+# 1.23.0: Summit Store in the dock, right after Apps (once; if you remove it, it stays removed)
 L="$HOME/.config/plank/dock1/launchers"
 if [ -d "$L" ] && [ ! -e "$HOME/.config/summit/appstore-docked" ]; then
   mkdir -p "$HOME/.config/summit"; touch "$HOME/.config/summit/appstore-docked"
@@ -27,12 +27,12 @@ fi
 if xfconf-query -c xfce4-keyboard-shortcuts -l 2>/dev/null | grep -q "^/xfwm4/custom/<Super>q$"; then
   xfconf-query -c xfce4-keyboard-shortcuts -p "/xfwm4/custom/<Primary><Super>f" -n -t string -s fullscreen_key 2>/dev/null
 fi
-# 1.25.1: the desktop portal reads its new settings (light/dark for App Store apps) when it starts
+# 1.25.1: the desktop portal reads its new settings (light/dark for Summit Store apps) when it starts
 if [ -f /usr/share/xdg-desktop-portal/xfce-portals.conf ] && [ ! -e "$HOME/.config/summit/portal-1251" ]; then
   touch "$HOME/.config/summit/portal-1251"
   systemctl --user try-restart xdg-desktop-portal.service >/dev/null 2>&1
 fi
-# 1.29.0: the same window buttons in every app (App Store apps and browsers; see summit-window-buttons)
+# 1.29.0: the same window buttons in every app (Summit Store apps and browsers; see summit-window-buttons)
 summit-window-buttons >/dev/null 2>&1
 # the app name in the menu bar belongs next to the Summit menu, in bold. Newer versions of the plugin that
 # shows it read their settings from a second place and otherwise centre the name in the bar

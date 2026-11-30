@@ -57,7 +57,7 @@ for name, col in COLORS.items():
             if os.path.lexists(dst): os.remove(dst)
             os.symlink(f"/usr/share/summitos/icons/{t}.svg", dst)
         dirs.append("scalable/places")
-        # Summit app icons under the names apps and windows ask for (dock, Launchpad, Alt-Tab, dialogs)
+        # Summit app icons under the names apps and windows ask for (dock, Apps, Alt-Tab, dialogs)
         appdir = os.path.join(root, "scalable", "apps"); os.makedirs(appdir, exist_ok=True)
         for icon_name, summit in OVERRIDES.items():
             dst = os.path.join(appdir, icon_name + ".svg")

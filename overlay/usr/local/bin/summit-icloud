@@ -166,7 +166,7 @@ def hub():
             if chrome_command():
                 note = "Apps open in windows of your Chrome-family browser."
             else:
-                note = "To play Apple Music and Apple TV, install Google Chrome from the App Store; everything else works as it is."
+                note = "To play Apple Music and Apple TV, install Google Chrome from the Summit Store; everything else works as it is."
             n = Gtk.Label(label=note, xalign=0, wrap=True); n.get_style_context().add_class("ic-sub"); box.pack_end(n, False, False, 0)
             w.show_all()
     return App().run([])

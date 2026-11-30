@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-"""Summit App Store: find, install and look after apps.
+"""Summit Summit Store: find, install and look after apps.
 
 Where apps come from:
   Flathub          thousands of apps; they install for you only (no password) with Flatpak, each in its own
-                   sandbox, and show up in Launchpad, Spotlight and the dock right away
+                   sandbox, and show up in Apps, Search and the dock right away
   Ubuntu           the system's own software library (apt); search finds these too. Asks for your password.
   A file           a .deb, .flatpak/.flatpakref or .AppImage you downloaded: double-click it, or use
                    Options → Install from a File
@@ -72,7 +72,7 @@ STORIES = [  # the rotating banner on Discover: (title, text, gradient, apps sho
      ("#ff9f0a", "#ff6a00", "#ff3d6e"), ["org.libreoffice.LibreOffice", "md.obsidian.Obsidian", "org.mozilla.Thunderbird", "us.zoom.Zoom"], "productivity"),
     ("Make something", "Paint, edit photos and video, draw, model in 3D. Studio-grade tools, free to use.",
      ("#bf5af2", "#ff5fa2", "#ff9f6b"), ["org.gimp.GIMP", "org.kde.krita", "org.blender.Blender", "org.kde.kdenlive"], "graphics"),
-    ("Play your way", "Steam, your other game libraries and classic consoles, all on this Mac.",
+    ("Play your way", "Steam, your other game libraries and classic consoles, all on this computer.",
      ("#12a5a0", "#30c85a", "#b6e04a"), ["com.valvesoftware.Steam", "com.heroicgameslauncher.hgl", "org.libretro.RetroArch", "net.lutris.Lutris"], "games"),
     ("Run Windows apps", "Bottles runs many Windows programs (.exe) on Summit. Double-click an installer and pick Bottles.",
      ("#1f8fff", "#19b2c9", "#2fd39a"), ["com.usebottles.bottles"], "windows"),
@@ -273,7 +273,7 @@ def run_job(cmd, on_line, fake=None):
     return p.returncode == 0, last
 
 def flatpak_launcher(aid):
-    """The launcher Flatpak exports for an installed app (the same one Launchpad uses)."""
+    """The launcher Flatpak exports for an installed app (the same one Apps uses)."""
     for base in (os.path.join(GLib.get_user_data_dir(), "flatpak"), "/var/lib/flatpak"):
         path = os.path.join(base, "exports", "share", "applications", aid + ".desktop")
         if os.path.exists(path):
@@ -446,7 +446,7 @@ button.store-link:hover { text-decoration-line: underline; }
 # ------------------------------------------------------------------ UI
 class Store(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="App Store")
+        super().__init__(application=app, title="Summit Store")
         self.set_default_size(1080, 720); self.set_wmclass("summit-appstore", "Summit-appstore")
         self.apps = []; self.by_id = {}; self.sizes = {}; self.installed = set(); self.updates = set(); self.jobs = {}
         self.section = "discover"; self.limit = PAGE; self.sort = "popular"; self.only_verified = False; self.only_foss = False
@@ -562,8 +562,8 @@ class Store(Gtk.ApplicationWindow):
 
     def load(self, force=False):
         if not have_flatpak():
-            self.message("App Store isn't set up yet", "Install the latest Summit update (Settings → Software Update), then open the App Store again."); return
-        self.message("Getting the app catalogue…", "The first time takes a minute. After that the App Store opens instantly.", busy=True)
+            self.message("Summit Store isn't set up yet", "Install the latest Summit update (Settings → Software Update), then open the Summit Store again."); return
+        self.message("Getting the app catalogue…", "The first time takes a minute. After that the Summit Store opens instantly.", busy=True)
         def work():
             err = ensure_catalogue(force)
             path = catalogue_file()
@@ -799,14 +799,14 @@ class Store(Gtk.ApplicationWindow):
         items = self.apps_for("installed"); total = sum(self.sizes.get(a["id"], 0) for a in items)
         free = Gtk.Button(label="Free Up Space"); free.set_tooltip_text("Remove shared parts that no installed app uses any more"); free.connect("clicked", lambda *_: self.free_space())
         self.heading(box, "Installed", len(items) if items else None, free)
-        if total: box.pack_start(label(f"Apps from the App Store use {human(total)}.", "summit-subtle"), False, False, 0)
+        if total: box.pack_start(label(f"Apps from the Summit Store use {human(total)}.", "summit-subtle"), False, False, 0)
         def sub(a):
             if a.get("apt"): return "From Ubuntu's library"
             if a.get("appimage"): return "AppImage file"
             s = self.sizes.get(a["id"], 0); bits = [human(s)] if s else []
             if a["id"] in self.updates: bits.append("update available")
             return "  ·  ".join(bits) or a.get("summary", "")
-        self.grid(box, items, empty="Apps you install from the App Store appear here.", sub=sub)
+        self.grid(box, items, empty="Apps you install from the Summit Store appear here.", sub=sub)
 
     def grid(self, box, items, empty="", paged=True, sub=None):
         if not items:
@@ -1066,20 +1066,20 @@ class Store(Gtk.ApplicationWindow):
         aid = a["id"]
         if a.get("apt"):
             pkg = a["apt"]
-            self.job(a, ["pkexec", HELPER, "apt-install", pkg], "Installing", "{name} is installed. Find it in Launchpad or Spotlight.",
+            self.job(a, ["pkexec", HELPER, "apt-install", pkg], "Installing", "{name} is installed. Find it in Apps or Search.",
                      after=lambda: self.state["apt"].__setitem__(pkg, a["name"]))
         elif aid in self.installed and aid in self.updates:
             self.job(a, ["flatpak", "update", "--user", "-y", "--noninteractive", aid], "Updating", "{name} is up to date")
         else:
             self.job(a, ["flatpak", "install", "--user", "-y", "--noninteractive", REMOTE, aid], "Installing",
-                     "{name} is installed. Find it in Launchpad or Spotlight.", fake=lambda: _fake_installed.__setitem__(aid, 250_000_000),
+                     "{name} is installed. Find it in Apps or Search.", fake=lambda: _fake_installed.__setitem__(aid, 250_000_000),
                      after=lambda: subprocess.Popen(["summit-window-buttons"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))   # same window buttons as the rest of Summit
 
     def uninstall(self, a):
         aid = a["id"]
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
                               text=f"Uninstall {a['name']}?")
-        d.format_secondary_text("The file is moved to the Trash." if a.get("appimage") else "Its settings stay on this Mac, so you can install it again later.")
+        d.format_secondary_text("The file is moved to the Trash." if a.get("appimage") else "Its settings stay on this computer, so you can install it again later.")
         d.add_button("Cancel", Gtk.ResponseType.CANCEL); b = d.add_button("Uninstall", Gtk.ResponseType.OK)
         b.get_style_context().add_class("destructive-action")
         r = d.run(); d.destroy()
@@ -1139,13 +1139,13 @@ class Store(Gtk.ApplicationWindow):
     def install_file(self, path):
         path = os.path.abspath(path); kind = FILE_KINDS.get(os.path.splitext(path)[1].lower()); base = os.path.basename(path)
         if not kind or not os.path.isfile(path):
-            d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK, text=f"The App Store can't install “{base}”")
+            d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK, text=f"The Summit Store can't install “{base}”")
             d.format_secondary_text("It installs .deb, .flatpak, .flatpakref and .AppImage files. Windows programs (.exe) open with Bottles; Mac apps (.dmg) don't run on Summit.")
             d.run(); d.destroy(); return
-        what = {"deb": ("an Ubuntu/Debian package", "It installs for everyone on this Mac and can change the system, so you'll be asked for your password. "
+        what = {"deb": ("an Ubuntu/Debian package", "It installs for everyone on this computer and can change the system, so you'll be asked for your password. "
                         "Only install packages from a source you trust."),
                 "flatpak": ("a Flatpak app", "It installs just for you, in its own sandbox."),
-                "appimage": ("an AppImage", "It's a single file that runs as it is. It will be kept in your Applications folder and added to Launchpad. "
+                "appimage": ("an AppImage", "It's a single file that runs as it is. It will be kept in your Applications folder and added to Apps. "
                              "It isn't sandboxed, so only use files from a source you trust.")}[kind]
         d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE, text=f"Install “{base}”?")
         d.format_secondary_text(f"This is {what[0]}. {what[1]}")
@@ -1163,18 +1163,18 @@ class Store(Gtk.ApplicationWindow):
                 with open(os.path.join(apps_dir, f"summit-appimage-{slug(name)}.desktop"), "w") as f:
                     f.write(f"[Desktop Entry]\nType=Application\nName={name}\nExec=\"{dest}\" %U\nIcon=application-x-executable\nTerminal=false\nCategories=Utility;\n")
                 self.state["appimages"][name] = dest; save_state(self.state); self.set_installed(self.sizes)
-                notify(f"{name} is installed. Find it in Launchpad or Spotlight.")
+                notify(f"{name} is installed. Find it in Apps or Search.")
                 if not self.on_detail(): self.show_list(animate=False)
             except OSError as e:
                 d = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.OK, text=f"{base} couldn't be installed")
                 d.format_secondary_text(str(e)[:300]); d.run(); d.destroy()
         elif kind == "flatpak":
-            self.job(fake_app, ["flatpak", "install", "--user", "-y", "--noninteractive", path], "Installing", "{name} is installed. Find it in Launchpad or Spotlight.")
+            self.job(fake_app, ["flatpak", "install", "--user", "-y", "--noninteractive", path], "Installing", "{name} is installed. Find it in Apps or Search.")
         else:
             def after():
                 pkg = subprocess.run(["dpkg-deb", "-f", path, "Package"], capture_output=True, text=True).stdout.strip()
                 if pkg: self.state["apt"][pkg] = name
-            self.job(fake_app, ["pkexec", HELPER, "install-deb", path], "Installing", "{name} is installed. Find it in Launchpad or Spotlight.", after=after)
+            self.job(fake_app, ["pkexec", HELPER, "install-deb", path], "Installing", "{name} is installed. Find it in Apps or Search.", after=after)
 
 def slug(name): return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "app"
 
@@ -1188,7 +1188,7 @@ def set_auto_updates(on):
     subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", "summit-app-updates.timer"], capture_output=True)
 
 def notify(text):
-    try: subprocess.Popen(["notify-send", "-a", "App Store", "-i", "summit-appstore", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try: subprocess.Popen(["notify-send", "-a", "Summit Store", "-i", "summit-appstore", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError: pass
 
 class App(Gtk.Application):

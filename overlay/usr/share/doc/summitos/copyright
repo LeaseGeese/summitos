@@ -1,0 +1,17 @@
+Summit OS
+https://github.com/LeaseGeese/summitos
+
+Summit OS's own programs, settings and artwork are free software: you can redistribute them and/or modify
+them under the terms of the GNU General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version. They are distributed in the hope that they
+will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+The full text of the licence: /usr/share/common-licenses/GPL-3
+
+Everything else on this system comes from Debian 13 ("trixie") packages, each under its own licence (see
+/usr/share/doc/<package>/copyright). Their source code is at https://sources.debian.org and, for the exact
+versions in a Summit OS image (listed in live/filesystem.packages on the USB stick), at
+https://snapshot.debian.org.
+
+Wallpapers: see /usr/share/backgrounds/summitos/CREDITS.

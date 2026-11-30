@@ -235,7 +235,7 @@ def dock(key, vtype, value):
         run("dconf", "write", PLANK_PATH + key, txt)
 
 def desktop_scheme(dark):
-    """Light or dark for apps that ask the desktop instead of reading the theme: App Store (Flatpak) apps such
+    """Light or dark for apps that ask the desktop instead of reading the theme: Summit Store (Flatpak) apps such
     as Chrome, and newer GTK apps. They ask the desktop portal, and the portal reads this setting."""
     try:
         from gi.repository import Gio
@@ -304,8 +304,8 @@ def glass_levels(s, dark):
     return {
         "panel":  pick(0.50, 0.86, 1.0),
         "pop":    pick(0.86, 0.96, 1.0),      # Control Center, notifications
-        "spot":   pick(0.95, 1.0, 1.0),       # Spotlight: text-heavy, so it stays almost solid
-        "lp":     pick(0.40, 0.80, 0.96),     # Launchpad backdrop
+        "spot":   pick(0.95, 1.0, 1.0),       # Search: text-heavy, so it stays almost solid
+        "lp":     pick(0.40, 0.80, 0.96),     # Apps backdrop
         "term":   pick(0.86, 0.96, 1.0),
         "menu":   99,                        # <100 gives the menu window an alpha channel, so its corners can be transparent
     }
@@ -370,7 +370,7 @@ def motion_block(motion, menus):
             f"window_type = 'normal' || window_type = 'dialog' || window_type = 'utility' || {menus} || window_type = 'notification'",
             "class_g = 'Summit-shell' || class_g = 'Summit-control-center'"))
     return f"""  # motion, macOS style and all on the GPU: windows open and close with an unhurried scale and fade,
-  # minimise glides down into the Dock, menus fade, Launchpad zooms. The menu bar, Dock and desktop never move.
+  # minimise glides down into the Dock, menus fade, Apps zooms. The menu bar, Dock and desktop never move.
   {{ match = "window_type = 'normal' || window_type = 'dialog' || window_type = 'utility'";
      animations = (
        # open: grows from 94% while fading in, gliding to rest over almost half a second
@@ -421,7 +421,7 @@ def motion_block(motion, menus):
           opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.16)}; start = "window-raw-opacity-before"; end = 0; }};
           blur-opacity = "opacity"; shadow-opacity = "opacity"; }}
      ); }},
-  # Launchpad zooms in from slightly larger than the screen and back out
+  # Apps zooms in from slightly larger than the screen and back out
   {{ match = "class_g = 'Summit-shell' && name = 'Launchpad'";
      animations = (
        {{ triggers = [ "open", "show" ];
@@ -437,7 +437,7 @@ def motion_block(motion, menus):
           opacity = {{ curve = "{FADE_OUT}"; duration = {d(0.30)}; start = "window-raw-opacity-before"; end = 0; }};
           blur-opacity = "opacity"; shadow-opacity = "opacity"; }}
      ); }},
-  # Spotlight settles in place (it must never use the minimise-to-dock motion when it hides); so does the hello
+  # Search settles in place (it must never use the minimise-to-dock motion when it hides); so does the hello
   {{ match = "class_g = 'Summit-shell' && (name = 'Spotlight' || name = 'Hello')";
      animations = (
        {{ triggers = [ "open", "show" ];
@@ -495,7 +495,7 @@ def write_files(s, home=HOME):
     lv = glass_levels(s, dark)
     cfg = os.path.join(home, ".config", "summit"); os.makedirs(cfg, exist_ok=True)
 
-    # rofi colours (Spotlight + Launchpad)
+    # rofi colours (Search + Apps)
     if dark:
         rasi = dict(glass=f"rgba(34,34,40,{lv['pop']})", fg="#f2f2f7", sub="#8e8e93",
                     line="rgba(255,255,255,0.08)", rim="rgba(255,255,255,0.16)")
@@ -605,7 +605,7 @@ scale.summit trough {{ min-height: 6px; border-radius: 6px; }}
 scale.summit highlight {{ background-color: @summit_accent; border-radius: 6px; }}
 """
     # the same close / minimise / zoom buttons in every app: apps that draw their own title bar (header-bar
-    # apps, and App Store apps, which read these files too) get Summit's red, yellow and green lights
+    # apps, and Summit Store apps, which read these files too) get Summit's red, yellow and green lights
     idle = "#5c5c62" if dark else "#d0d0d4"
     css += f"""
 /* window buttons in apps that draw their own title bar */

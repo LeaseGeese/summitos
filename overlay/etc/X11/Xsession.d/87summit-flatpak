@@ -1,4 +1,4 @@
-# Summit OS: apps from the App Store (Flatpak) appear in Launchpad, Spotlight and the dock
+# Summit OS: apps from the Summit Store (Flatpak) appear in Apps, Search and the dock
 for d in "$HOME/.local/share/flatpak/exports/share" /var/lib/flatpak/exports/share; do
   case ":${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:" in
     *":$d:"*) ;;

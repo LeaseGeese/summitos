@@ -1,5 +1,5 @@
 #!/bin/sh
-# Instantly open Spotlight / Launchpad / Control Center in the running summit-shell.
+# Instantly open Search / Apps / Control Center in the running summit-shell.
 ACTION="${1:-spotlight}"
 gdbus call --session --dest org.summitos.Shell --object-path /org/summitos/Shell \
   --method org.gtk.Actions.Activate "$ACTION" "[]" "{}" >/dev/null 2>&1 && exit 0

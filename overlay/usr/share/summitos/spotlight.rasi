@@ -40,7 +40,7 @@ icon-search {
   vertical-align: 0.5;
 }
 entry {
-  placeholder: "Spotlight Search";
+  placeholder: "Search";
   placeholder-color: @sub;
   font: "Inter 19";
   vertical-align: 0.5;

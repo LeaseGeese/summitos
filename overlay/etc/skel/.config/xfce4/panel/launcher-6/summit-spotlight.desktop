@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Spotlight
+Name=Search
 Comment=Search apps (Cmd+Space)
 Exec=summit-spotlight
 Icon=system-search-symbolic

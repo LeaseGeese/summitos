@@ -1,6 +1,8 @@
 #!/usr/bin/python3
 """Before the installer opens: show the drives in plain words and recommend the SSD."""
 import json, subprocess, os, sys, re
+sys.path.insert(0, "/usr/local/lib/summitos")
+import summit_device
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
@@ -9,7 +11,7 @@ def drives():
     r = subprocess.run(["lsblk", "-J", "-b", "-d", "-o", "NAME,PATH,MODEL,SIZE,ROTA,TRAN,RM,TYPE"], capture_output=True, text=True)
     try: data = json.loads(r.stdout)["blockdevices"]
     except Exception: return []
-    live = subprocess.run(["sh", "-c", "lsblk -no PKNAME $(findmnt -no SOURCE /cdrom 2>/dev/null) 2>/dev/null | head -1"],
+    live = subprocess.run(["sh", "-c", "lsblk -no PKNAME $(findmnt -no SOURCE /run/live/medium 2>/dev/null) 2>/dev/null | head -1"],
                           capture_output=True, text=True).stdout.strip()
     out = []
     for d in data:
@@ -34,7 +36,7 @@ def main():
     ds = drives()
     internal_hdd = [d for d in ds if d["internal"] and not d["ssd"]]
     targets = [d for d in ds if d not in internal_hdd]
-    # recommend an SSD; otherwise, if the iMac's internal hard drive is present, the external drive
+    # recommend an SSD; otherwise, if the computer's internal hard drive is present, the external drive
     ssd = next((d for d in targets if d["ssd"]), None) or (targets[0] if internal_hdd and targets else None)
     w = Gtk.Window(title="Install Summit OS"); w.set_default_size(560, -1); w.set_position(Gtk.WindowPosition.CENTER)
     w.set_icon_name("summitos"); w.set_resizable(False)
@@ -64,9 +66,15 @@ def main():
         protect = Gtk.CheckButton(active=True)
         pl = Gtk.Label(wrap=True, xalign=0, max_width_chars=52)
         pl.set_markup("<b>Keep the internal hard drive safe while installing</b>\nThe installer will only see the drive you're installing on. "
-                      "Afterwards, Summit can set the hard drive up as <b>iMac HD</b> for your files and Time Machine backups.")
+                      f"Afterwards, Summit can set the hard drive up as <b>{summit_device.HD_NAME}</b> for your files and Time Machine backups.")
         protect.add(pl); box.pack_start(protect, False, False, 0)
-    btns = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+    warn = Gtk.Label(wrap=True, xalign=0, max_width_chars=56)
+    warn.set_markup("<small>Installing erases the drive you pick. Copy anything you want to keep from it first.</small>")
+    warn.get_style_context().add_class("dim-label"); box.pack_start(warn, False, False, 0)
+    btns = Gtk.Box(spacing=8)
+    chk = Gtk.Button(label="Check This Computer…")
+    chk.connect("clicked", lambda *_: subprocess.Popen(["summit-check"], start_new_session=True))
+    btns.pack_start(chk, False, False, 0)
     c = Gtk.Button(label="Cancel"); c.connect("clicked", lambda *_: w.destroy())
     go = Gtk.Button(label="Open Installer"); go.get_style_context().add_class("suggested-action")
     def start(*_):
@@ -80,7 +88,7 @@ def main():
         script = detach + "udevadm settle; calamares; " + reattach
         subprocess.Popen(["sudo", "-E", "sh", "-c", script], start_new_session=True); w.destroy()
     go.connect("clicked", start)
-    btns.pack_start(c, False, False, 0); btns.pack_start(go, False, False, 0); box.pack_start(btns, False, False, 6)
+    btns.pack_end(go, False, False, 0); btns.pack_end(c, False, False, 0); box.pack_start(btns, False, False, 6)
     w.add(box); w.connect("destroy", Gtk.main_quit); w.show_all(); go.grab_focus(); Gtk.main()
 
 if __name__ == "__main__":

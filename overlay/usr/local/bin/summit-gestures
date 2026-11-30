@@ -4,7 +4,7 @@
 Magic Mouse                                    Trackpad (Magic Trackpad, MacBook)
   1 finger swipe left/right: back / forward      2 fingers swipe left/right: back / forward
   2 fingers swipe left/right: switch apps        3 fingers swipe left/right: switch apps
-  2 fingers double-tap: Launchpad                3 fingers up: Launchpad / down: show desktop
+  2 fingers double-tap: Apps                3 fingers up: Apps / down: show desktop
 
 Back and forward only go to apps with pages (web browsers, Files, code editors). A swipe is ignored if
 you click or move the mouse during it, so ordinary scrolling and pointing never trigger anything.

@@ -10,7 +10,7 @@
 #
 # Parts:  compositor  glass, shadows and window animations
 #         dock        the Dock
-#         shell       Spotlight, Launchpad, Control Center, appearance changes
+#         shell       Search, Apps, Control Center, appearance changes
 #         gestures    Magic Mouse and trackpad gestures
 #         wm          the green button's full screen
 #
@@ -28,7 +28,7 @@ part() {
   case "$1" in
     compositor) CMD=/usr/local/bin/summit-compositor; NAMES="summit-composit|picom"; LABEL="The glass and window effects" ;;
     dock)       CMD=plank; NAMES="plank"; LABEL="The Dock" ;;
-    shell)      CMD=/usr/local/bin/summit-shell; NAMES="summit-shell"; LABEL="Spotlight and Launchpad" ;;
+    shell)      CMD=/usr/local/bin/summit-shell; NAMES="summit-shell"; LABEL="Search and Apps" ;;
     gestures)   CMD=/usr/local/bin/summit-gestures; NAMES="summit-gestures"; LABEL="Mouse and trackpad gestures" ;;
     wm)         CMD=/usr/local/lib/summitos/summit-wm-helper; NAMES="summit-wm-helpe"; LABEL="Full screen" ;;
     *) return 1 ;;

@@ -32,7 +32,9 @@ def sh(*a, **kw):
 import summit_look                      # /usr/local/lib/summitos/summit_look.py, next to this file
 import summit_device                    # "this iMac", "this MacBook Pro", "this computer"
 import summit_you                       # your picture and name (Personalize)
+import summit_check                     # is this computer ready for Summit? (the USB system's welcome)
 THIS = summit_device.THIS
+HD_NAME = summit_device.HD_NAME          # the second drive set up for files: "iMac HD" on the iMac
 SUMMIT_UPDATE = "/usr/local/sbin/summit-update"     # not on a normal user's PATH, so always by its full name
 def appearance():
     return summit_look.get()
@@ -203,15 +205,15 @@ class AppearancePage(Gtk.Box):
         for key, name in (("calm", "Calm"), ("balanced", "Balanced"), ("brisk", "Brisk"), ("reduced", "Reduced")):
             b = Gtk.ToggleButton(label=name); b.connect("toggled", self.on_motion, key)
             self.motion_btns[key] = b; mot.pack_start(b, True, True, 0)
-        motion_note = label("How windows, menus, Launchpad and the Dock move: every movement glides in and settles softly. "
+        motion_note = label("How windows, menus, Apps and the Dock move: every movement glides in and settles softly. "
                             "Calm takes its time, Brisk is quicker, Reduced uses simple fades instead of movement.", "summit-subtle")
         # glass
         glass = Gtk.Box(spacing=0, homogeneous=True); glass.get_style_context().add_class("linked")
         self.glass_btns = {}
-        for key, name in (("on", "Liquid Glass"), ("reduced", "Reduced"), ("off", "Solid")):
+        for key, name in (("on", "Glass"), ("reduced", "Reduced"), ("off", "Solid")):
             b = Gtk.ToggleButton(label=name); b.connect("toggled", self.on_glass, key)
             self.glass_btns[key] = b; glass.pack_start(b, True, True, 0)
-        glass_note = label("Liquid Glass blurs what's behind the menu bar, menus, Spotlight and Launchpad. "
+        glass_note = label("Glass blurs what's behind the menu bar, menus, Search and Apps. "
                            "Reduced and Solid use less graphics power and are easier to read.", "summit-subtle")
         # text size
         txt = Gtk.Box(spacing=0, homogeneous=True); txt.get_style_context().add_class("linked")
@@ -388,7 +390,7 @@ class StoragePage(Gtk.Box):
 
     def disk_card(self, d):
         system = "/" in d["all_mounts"]
-        storage = STORAGE_MNT in d["all_mounts"] or "iMac HD" in d["labels"]
+        storage = STORAGE_MNT in d["all_mounts"] or any(n in d["labels"] for n in summit_device.HD_NAMES)
         ssd = str(d.get("rota")) in ("0", "False", "false")
         usb = d.get("tran") == "usb"
         model = (d.get("model") or "Drive").strip().replace("_", " ")
@@ -397,7 +399,7 @@ class StoragePage(Gtk.Box):
         icon = Gtk.Image.new_from_icon_name("drive-harddisk-solidstate" if ssd else "drive-harddisk", Gtk.IconSize.DIALOG)
         icon.set_pixel_size(48); head.pack_start(icon, False, False, 0)
         t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        badge = " — <b>Startup disk</b>" if system else (" — <b>iMac HD storage</b>" if storage else "")
+        badge = " — <b>Startup disk</b>" if system else (f" — <b>{HD_NAME} storage</b>" if storage else "")
         t.pack_start(label(f"<b>{GLib.markup_escape_text(model)}</b>{badge}", markup=True), False, False, 0)
         t.pack_start(label(f"{human(int(d.get('size') or 0))} {kind}", "summit-subtle"), False, False, 0)
         h = self.health.get((d.get("model") or "").strip())
@@ -415,11 +417,11 @@ class StoragePage(Gtk.Box):
                 box += [bar, label(f"{human(u[1])} used of {human(u[0])} · {human(u[0]-u[1])} free", "summit-subtle")]
         actions = Gtk.Box(spacing=8)
         if storage and STORAGE_MNT in d["all_mounts"]:
-            o = Gtk.Button(label="Open iMac HD"); o.connect("clicked", lambda *_: subprocess.Popen(["thunar", STORAGE_MNT])); actions.pack_start(o, False, False, 0)
+            o = Gtk.Button(label=f"Open {HD_NAME}"); o.connect("clicked", lambda *_: subprocess.Popen(["thunar", STORAGE_MNT])); actions.pack_start(o, False, False, 0)
         elif not system and not usb and not LIVE:
             b = Gtk.Button(label="Use This Drive for Storage…"); b.get_style_context().add_class("suggested-action")
             b.connect("clicked", self.setup, d); actions.pack_start(b, False, False, 0)
-            box.append(label("Turns this drive into “iMac HD”: extra space for your Documents, Downloads, Pictures, "
+            box.append(label(f"Turns this drive into “{HD_NAME}”: extra space for your Documents, Downloads, Pictures, "
                              "Music, Videos and Time Machine backups, while Summit runs fast from the SSD.", "summit-subtle"))
         elif not system and LIVE:
             box.append(label("Install Summit first, then set this drive up for storage here.", "summit-subtle"))
@@ -433,19 +435,19 @@ class StoragePage(Gtk.Box):
         what = ", ".join(sorted(set(c.get("fstype") or "?" for c in (d.get("children") or [])))) or "no partitions"
         dlg.format_secondary_text(f"Everything on this {human(int(d.get('size') or 0))} drive will be erased (currently: {what}). "
                                   "This can't be undone. Back up anything you need first.")
-        move = Gtk.CheckButton(label="Keep my Documents, Downloads, Pictures, Music and Videos on iMac HD", active=True)
+        move = Gtk.CheckButton(label=f"Keep my Documents, Downloads, Pictures, Music and Videos on {HD_NAME}", active=True)
         move.set_margin_start(12); move.set_margin_end(12)
         dlg.get_message_area().pack_start(move, False, False, 6); move.show()
         dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
         er = dlg.add_button("Erase and Set Up", Gtk.ResponseType.OK); er.get_style_context().add_class("destructive-action")
         r = dlg.run(); move_folders = move.get_active(); dlg.destroy()
         if r != Gtk.ResponseType.OK: return
-        spin = Gtk.Dialog(title="Setting up iMac HD", transient_for=self.get_toplevel(), modal=True)
+        spin = Gtk.Dialog(title=f"Setting up {HD_NAME}", transient_for=self.get_toplevel(), modal=True)
         spin.set_default_size(380, 140); spin.set_resizable(False)
         bx = spin.get_content_area(); bx.set_spacing(12); bx.set_margin_top(18); bx.set_margin_bottom(18); bx.set_margin_start(24); bx.set_margin_end(24)
         sp = Gtk.Spinner(); sp.start(); bx.add(sp); bx.add(label("Erasing and preparing the drive…", xalign=0.5)); spin.show_all()
         def work():
-            r = sh("pkexec", "/usr/local/libexec/summit-storage-helper", "setup", d["path"], timeout=600)
+            r = sh("pkexec", "/usr/local/libexec/summit-storage-helper", "setup", d["path"], HD_NAME, timeout=600)
             msg = None
             if r.returncode == 0 and move_folders:
                 msg = relocate_folders()
@@ -454,7 +456,7 @@ class StoragePage(Gtk.Box):
             spin.destroy()
             if r.returncode == 0:
                 m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.INFO,
-                                      buttons=Gtk.ButtonsType.OK, text="iMac HD is ready")
+                                      buttons=Gtk.ButtonsType.OK, text=f"{HD_NAME} is ready")
                 m.format_secondary_text("It appears in Files' sidebar. " + (msg or "")); m.run(); m.destroy()
             elif r.returncode not in (126, 127):
                 m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.ERROR,
@@ -478,7 +480,7 @@ def relocate_folders():
             try: os.rmdir(src)
             except OSError: continue
         os.symlink(dst, src); moved.append(name)
-    return (", ".join(moved) + " now live on iMac HD.") if moved else ""
+    return (", ".join(moved) + f" now live on {HD_NAME}.") if moved else ""
 
 # ======================================================================= Sharing
 def active(unit): return sh("systemctl", "is-active", "--quiet", unit).returncode == 0
@@ -534,7 +536,7 @@ class SharingPage(Gtk.Box):
         tm = Gtk.Box(spacing=8)
         self.tm_check = Gtk.CheckButton(label="Also accept Time Machine backups, up to", active=tm_enabled())
         tm.pack_start(self.tm_check, False, False, 0); tm.pack_start(self.tm_spin, False, False, 0); tm.pack_start(Gtk.Label(label="GB"), False, False, 0)
-        where = "on iMac HD" if os.path.ismount(STORAGE_MNT) else "on the startup disk"
+        where = f"on {HD_NAME}" if os.path.ismount(STORAGE_MNT) else "on the startup disk"
         rows = [
             SwitchRow("folder-remote", "File Sharing", f"Your Mac: Finder → Network → <b>{HOST}</b>, or Go → Connect to Server → <tt>smb://{HOST}.local</tt>. Sign in as <b>{USER}</b>. Backups are stored {where}.", active("smbd"), self.toggle_files, tm),
             SwitchRow("preferences-desktop-remote-desktop", "Screen Sharing", f"Your Mac: Finder → Network → <b>{HOST}</b> → Share Screen.", os.path.exists(autostart_path("screen-sharing")), self.toggle_screen),
@@ -666,7 +668,7 @@ class SharingPage(Gtk.Box):
         set_autostart("airplay", "AirPlay Receiver", "summit-connect-agent airplay", True)
         subprocess.Popen(["summit-connect-agent", "airplay"], start_new_session=True); return True
     def kvm_command(self):
-        """Keyboard & Mouse Sharing: Barrier where the system has it, otherwise Deskflow from the App Store."""
+        """Keyboard & Mouse Sharing: Barrier where the system has it, otherwise Deskflow from the Summit Store."""
         if shutil.which("barrier"): return ["barrier"]
         for base in (os.path.join(HOME, ".local/share/flatpak"), "/var/lib/flatpak"):
             if os.path.isdir(os.path.join(base, "app", "org.deskflow.deskflow")): return ["flatpak", "run", "org.deskflow.deskflow"]
@@ -682,8 +684,8 @@ class SharingPage(Gtk.Box):
             m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.INFO,
                                   buttons=Gtk.ButtonsType.NONE, text="Install Deskflow first")
             m.format_secondary_text("Keyboard & Mouse Sharing uses the free app Deskflow, on this computer and on your Mac. "
-                                    "Get it from the App Store (search for Deskflow), then turn this on again.")
-            m.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open App Store", Gtk.ResponseType.OK)
+                                    "Get it from the Summit Store (search for Deskflow), then turn this on again.")
+            m.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open Summit Store", Gtk.ResponseType.OK)
             if m.run() == Gtk.ResponseType.OK: subprocess.Popen(["summit-appstore"], start_new_session=True)
             m.destroy(); return False
         set_autostart("barrier", "Keyboard & Mouse Sharing", " ".join(cmd), True)
@@ -996,7 +998,7 @@ class MousePage(Gtk.Box):
         ]
         more = [
             SwitchRow("input-tablet", "Swipe gestures", "<b>Magic Mouse:</b> one finger left or right for back and forward, two fingers to switch apps, "
-                      "double-tap with two fingers for Launchpad.\n<b>Trackpad:</b> two fingers for back and forward, three to switch apps, three up for Launchpad, three down for the desktop.",
+                      "double-tap with two fingers for Apps.\n<b>Trackpad:</b> two fingers for back and forward, three to switch apps, three up for Apps, three down for the desktop.",
                       not flag("no-gestures"), lambda on: self.set_flag("no-gestures", not on)),
             SwitchRow("view-fullscreen", "Green button fills the screen", "The green window button makes a window full screen, as on a Mac. "
                       "Off: the window fills the space below the menu bar instead.", not flag("classic-maximize"), lambda on: self.set_flag("classic-maximize", not on)),
@@ -1063,6 +1065,7 @@ class UpdatePage(Gtk.Box):
         # --- settings card
         self.sw_auto = Gtk.Switch(valign=Gtk.Align.CENTER); self.sw_auto.connect("notify::active", self.on_switch, "auto_install")
         self.sw_live = Gtk.Switch(valign=Gtk.Align.CENTER); self.sw_live.connect("notify::active", self.on_switch, "live")
+        self.sw_beta = Gtk.Switch(valign=Gtk.Align.CENTER); self.sw_beta.connect("notify::active", self.on_beta)
         def row(title, sub, w):
             b = Gtk.Box(spacing=12); t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             t.pack_start(label(f"<b>{title}</b>", markup=True), False, False, 0); t.pack_start(label(sub, "summit-subtle"), False, False, 0)
@@ -1070,6 +1073,9 @@ class UpdatePage(Gtk.Box):
         self.src = label("", "summit-subtle")
         self.pack_start(card(section("Automatic updates"),
             row("Install updates automatically", "Checks every 6 hours and installs Summit updates in the background.", self.sw_auto),
+            Gtk.Separator(),
+            row("Beta updates", "Get new versions of Summit first, before everyone else, to try them out. They have had less "
+                "testing, so now and then something may not work yet.", self.sw_beta),
             Gtk.Separator(),
             row("Live testing", "Checks every 2 minutes and installs every new change right away, refreshing the desktop without signing out. "
                 "For trying out work in progress.", self.sw_live),
@@ -1114,9 +1120,11 @@ class UpdatePage(Gtk.Box):
         self.notes.set_markup((f"<b>{hdr}</b>\n" + "\n".join("• " + GLib.markup_escape_text(n) for n in notes[:6])) if notes else "")
         self.notes.set_visible(bool(notes))
         self.btn_install.set_visible(bool(av) and not busy); self.btn_check.set_sensitive(not busy and bool(c.get("repo")))
-        self._lock = True; self.sw_auto.set_active(bool(c.get("auto_install"))); self.sw_live.set_active(bool(c.get("live"))); self._lock = False
-        self.src.set_text(f"Updates come from github.com/{c['repo']} ({c.get('branch','main')})." if c.get("repo")
-                          else "No update source is set up yet.")
+        self._lock = True; self.sw_auto.set_active(bool(c.get("auto_install"))); self.sw_live.set_active(bool(c.get("live")))
+        self.sw_beta.set_active(str(c.get("branch", "")).endswith("-beta")); self._lock = False
+        beta = str(c.get("branch", "")).endswith("-beta")
+        self.src.set_text((f"Updates come from github.com/{c['repo']}, " + ("beta channel (new versions first)." if beta else
+                           "for everyone (tested versions).")) if c.get("repo") else "No update source is set up yet.")
         backups = sorted(os.listdir(os.path.join(UPD, "backups"))) if os.path.isdir(os.path.join(UPD, "backups")) else []
         rb = st.get("rolled_back_from")
         lines = []
@@ -1141,6 +1149,17 @@ class UpdatePage(Gtk.Box):
             if r.returncode == 0 and sw.get_active(): sh("systemctl", "start", "--no-block", "summit-update-now.service")
             GLib.idle_add(self.refresh)
         threading.Thread(target=work, daemon=True).start()
+    def on_beta(self, sw, _p):
+        """The beta channel is the same branch name with "-beta" at the end (summit-2-beta next to summit-2)."""
+        if self._lock: return
+        branch = str(upd_conf().get("branch") or "summit-2")
+        base = branch[:-5] if branch.endswith("-beta") else branch
+        want = base + "-beta" if sw.get_active() else base
+        def work():
+            r = sh("pkexec", SUMMIT_UPDATE, "set", f"branch={want}", timeout=120)
+            if r.returncode == 0: sh("systemctl", "start", "--no-block", "summit-update-now.service")
+            GLib.idle_add(self.refresh)
+        threading.Thread(target=work, daemon=True).start()
     def on_rollback(self, _b):
         st = upd_json("state.json")
         d = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION,
@@ -1158,28 +1177,11 @@ class UpdatePage(Gtk.Box):
         sc = Gtk.ScrolledWindow(); sc.add(tv); d.get_content_area().pack_start(sc, True, True, 0); d.show_all(); d.run(); d.destroy()
 
 # ======================================================================= About
-MODELS = {"iMac14,4": "iMac (21.5-inch, Mid 2014)", "iMac14,1": "iMac (21.5-inch, Late 2013)", "iMac14,2": "iMac (27-inch, Late 2013)",
-          "iMac15,1": "iMac (Retina 5K, 27-inch, Late 2014)", "iMac16,1": "iMac (21.5-inch, Late 2015)", "iMac16,2": "iMac (Retina 4K, 21.5-inch, Late 2015)"}
 def read(p):
     try: return open(p).read().strip()
     except OSError: return ""
 
-VENDOR_NAMES = {"dell inc.": "Dell", "hewlett-packard": "HP", "hp": "HP", "lenovo": "Lenovo", "asustek computer inc.": "ASUS",
-                "acer": "Acer", "micro-star international co., ltd.": "MSI", "samsung electronics co., ltd.": "Samsung",
-                "toshiba": "Toshiba", "fujitsu": "Fujitsu", "sony corporation": "Sony", "microsoft corporation": "Microsoft"}
-PLACEHOLDERS = ("to be filled", "system product name", "default string", "not specified", "not applicable", "o.e.m", "system manufacturer")
-def model_name():
-    """The computer's model in the words its maker uses: the Mac's marketing name, or "Dell OptiPlex 7010"."""
-    prod = summit_device.PRODUCT
-    if prod in MODELS: return MODELS[prod]
-    if summit_device.IS_MAC: return f"{summit_device.KIND} ({prod})" if prod else "Mac"     # "MacBook Pro (MacBookPro11,1)"
-    vendor_raw = summit_device.VENDOR
-    if vendor_raw.lower() == "lenovo":                       # Lenovo keeps the readable name (ThinkPad X250) here
-        prod = read("/sys/class/dmi/id/product_version") or prod
-    junk = lambda s: not s or s.lower() in ("none", "type1", "system", "computer") or any(p in s.lower() for p in PLACEHOLDERS)
-    if junk(prod): return "Computer"
-    vendor = VENDOR_NAMES.get(vendor_raw.lower(), "" if junk(vendor_raw) else vendor_raw)
-    return prod if not vendor or prod.lower().startswith(vendor.lower()) else f"{vendor} {prod}"
+model_name = summit_device.model_name
 
 class AboutPage(Gtk.Box):
     def __init__(self):
@@ -1210,7 +1212,8 @@ class AboutPage(Gtk.Box):
         up = Gtk.Button(label="Software Update…")
         up.connect("clicked", lambda *_: self.get_toplevel().show_page("update"))
         mon = Gtk.Button(label="Activity…"); mon.connect("clicked", lambda *_: subprocess.Popen(["xfce4-taskmanager"]))
-        btns.pack_start(up, False, False, 0); btns.pack_start(mon, False, False, 0)
+        chk = Gtk.Button(label="Check This Computer…"); chk.connect("clicked", lambda *_: subprocess.Popen(["summit-check"]))
+        btns.pack_start(up, False, False, 0); btns.pack_start(mon, False, False, 0); btns.pack_start(chk, False, False, 0)
         self.pack_start(card(top, grid, btns, spacing=14), False, False, 0)
 
 # ======================================================================= window
@@ -1296,10 +1299,15 @@ class Welcome(Gtk.Window):
         self.set_wmclass("summit-settings", "Summit-settings")
         self.set_default_size(760, 600); self.set_position(Gtk.WindowPosition.CENTER); self.set_icon_name("summitos")
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT, transition_duration=420)
-        steps = [self.hello(), self.you(), self.look()]
-        hdd = [d for d in disks() if "/" not in d["all_mounts"] and d.get("tran") != "usb" and "iMac HD" not in d["labels"]]
-        if hdd and not LIVE: steps.append(self.storage())
-        steps.append(self.done())
+        if LIVE:
+            # running from the USB stick: what works on this computer, a look to try, then the installer
+            steps = [self.hello_live(), self.check(), self.look(), self.done_live()]
+        else:
+            steps = [self.hello(), self.you(), self.look()]
+            hdd = [d for d in disks() if "/" not in d["all_mounts"] and d.get("tran") != "usb"
+                   and not any(n in d["labels"] for n in summit_device.HD_NAMES)]
+            if hdd: steps.append(self.storage())
+            steps.append(self.done())
         self.steps = steps
         for i, s in enumerate(steps): self.stack.add_named(s, str(i))
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1322,6 +1330,30 @@ class Welcome(Gtk.Window):
         logo = Gtk.Image.new_from_icon_name("summitos", Gtk.IconSize.DIALOG); logo.set_pixel_size(128)
         return self.page(logo, label("Welcome to Summit", "summit-hero", xalign=0.5),
                          label(f"Let's make {THIS} yours. It takes less than a minute.", "summit-subtle", xalign=0.5))
+    def hello_live(self):
+        logo = Gtk.Image.new_from_icon_name("summitos", Gtk.IconSize.DIALOG); logo.set_pixel_size(128)
+        sub = label(f"Summit is running from your USB drive. Look around and try things out: nothing on {THIS} "
+                    "changes until you choose to install.", "summit-subtle", xalign=0.5)
+        sub.set_justify(Gtk.Justification.CENTER)
+        return self.page(logo, label("Welcome to Summit", "summit-hero", xalign=0.5), sub)
+    def check(self):
+        """What works on this computer, checked while the first page is showing."""
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_start=36, margin_end=36, margin_top=28, margin_bottom=12)
+        view = summit_check.CheckView()
+        b.pack_start(view, False, False, 0)
+        GLib.idle_add(lambda: (view.start(), False)[1])
+        sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); sc.add(b); return sc
+    def done_live(self):
+        go = Gtk.Button(label="Install Summit OS…", halign=Gtk.Align.CENTER, margin_top=8)
+        go.get_style_context().add_class("suggested-action")
+        go.connect("clicked", self.install)
+        sub = label("Install Summit to keep it. Or keep exploring: Install Summit OS is on the desktop "
+                    "whenever you're ready.", "summit-subtle", xalign=0.5)
+        sub.set_justify(Gtk.Justification.CENTER)
+        return self.page(label("Like what you see?", "summit-hero", xalign=0.5), sub, go, self.tips())
+    def install(self, _b):
+        subprocess.Popen(["summit-install"], start_new_session=True)
+        self.finish()
     def you(self):
         """Your picture and name: what the sign-in screen will show from now on."""
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1342,22 +1374,24 @@ class Welcome(Gtk.Window):
     def storage(self):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         b.pack_start(label("Your internal hard drive", "summit-hero"), False, False, 8)
-        b.pack_start(label(f"Summit runs from your SSD. Your {summit_device.KIND}'s internal hard drive can become “iMac HD” for "
+        b.pack_start(label(f"Summit runs from your SSD. Your {summit_device.KIND}'s internal hard drive can become “{HD_NAME}” for "
                            "Documents, Downloads, Pictures, Music, Videos and Time Machine backups. You can also do this later "
                            "in Settings → Storage.", "summit-subtle"), False, False, 6)
         b.pack_start(StoragePage(header=False), False, False, 0)
         b.set_margin_start(36); b.set_margin_end(36); b.set_margin_top(28)
         sc = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); sc.add(b); return sc
-    def done(self):
+    def tips(self):
         # two neat columns: what to press on the right edge of the left column, what it does on the left of the right one
         tips = Gtk.Grid(column_spacing=16, row_spacing=10, halign=Gtk.Align.CENTER, margin_top=8)
-        for i, (key, what) in enumerate((("⌘ Space", "Spotlight: find apps, files and settings"),
-                                         ("⌘ A", "Launchpad: all your apps"),
+        for i, (key, what) in enumerate(((summit_device.key("Space"), "Search: find apps, files and settings"),
+                                         (summit_device.key("A"), "Apps: everything you have installed"),
                                          ("Control Center", "the switches icon in the menu bar"),
                                          ("Settings", "the gear in the Dock"))):
             tips.attach(label(f"<b>{GLib.markup_escape_text(key)}</b>", markup=True, xalign=1, wrap=False), 0, i, 1, 1)
             tips.attach(label(what, "summit-subtle", xalign=0, wrap=False), 1, i, 1, 1)
-        return self.page(label("You're all set", "summit-hero", xalign=0.5), tips)
+        return tips
+    def done(self):
+        return self.page(label("You're all set", "summit-hero", xalign=0.5), self.tips())
     def go(self, d):
         if d > 0 and self.steps[self.i] is getattr(self, "you_page", None):
             self.you_card.save_name(); self.you_card.ensure_picture()     # a new account gets its monogram on the sign-in screen
@@ -1366,7 +1400,8 @@ class Welcome(Gtk.Window):
     def update(self):
         self.stack.set_visible_child_name(str(self.i))
         self.back.set_sensitive(self.i > 0)
-        self.next.set_label("Get Started" if self.i == len(self.steps) - 1 else "Continue")
+        last = "Keep Exploring" if LIVE else "Get Started"
+        self.next.set_label(last if self.i == len(self.steps) - 1 else "Continue")
         self.dots.set_text("  ".join("●" if k == self.i else "○" for k in range(len(self.steps))))
     def mark_done(self):
         os.makedirs(CFG, exist_ok=True); open(os.path.join(CFG, "welcome-done"), "w").close()

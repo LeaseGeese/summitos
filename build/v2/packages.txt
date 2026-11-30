@@ -9,6 +9,7 @@ plymouth plymouth-label plymouth-themes                               # the star
 intel-microcode amd64-microcode                                       # processor security fixes
 
 grub-efi-amd64 grub-pc-bin efibootmgr                                 # starts the installed system (Macs and PCs)
+shim-signed grub-efi-amd64-signed mokutil                             # Secure Boot: PCs can start Summit with it switched on
 fdisk parted e2fsprogs                                                # preparing drives (installer, Disk Utility)
 
 # --- hardware support (firmware is what lets Wi-Fi, graphics and sound chips work at all)
@@ -27,7 +28,7 @@ apparmor                                                              # confines
 unattended-upgrades                                                   # Debian's security fixes, installed daily
 fscrypt libpam-fscrypt                                                # home folder encryption, unlocked at sign-in
 openssh-server samba samba-vfs-modules x11vnc uxplay                  # Sharing switches (all off until turned on)
-ca-certificates curl                                                  # secure downloads (updates, App Store)
+ca-certificates curl                                                  # secure downloads (updates, Summit Store)
 
 # --- sound and video
 pipewire pipewire-alsa pipewire-pulse wireplumber alsa-utils rtkit pavucontrol pulseaudio-utils alsa-ucm-conf
@@ -46,7 +47,7 @@ xfce4-power-manager xfce4-power-manager-plugins xfce4-pulseaudio-plugin xfce4-cl
 xfce4-datetime-plugin xfce4-appmenu-plugin vala-panel-appmenu-common appmenu-gtk3-module
 xfce4-whiskermenu-plugin                                              # the Summit menu at the left of the menu bar
 xfce4-screenshooter xfce4-taskmanager xfce4-terminal
-plank picom rofi                                                      # Dock, window effects, Spotlight
+plank picom rofi                                                      # Dock, window effects, Search
 thunar thunar-archive-plugin thunar-volman tumbler gvfs gvfs-backends udisks2 upower   # Files, disks, power
 polkitd pkexec mate-polkit                                            # password prompts for administrator actions
 at-spi2-core                                                          # screen readers and other assistive tools
@@ -58,9 +59,9 @@ python3-gi python3-xlib gir1.2-gtk-3.0 gir1.2-notify-0.7 gir1.2-webkit2-4.1 libr
 orchis-gtk-theme papirus-icon-theme elementary-xfce-icon-theme adwaita-icon-theme
 fonts-inter fonts-jetbrains-mono fonts-liberation fonts-noto-color-emoji fonts-dejavu-core
 
-# --- apps in Launchpad
+# --- apps in Apps
 epiphany-browser mousepad ristretto atril mpv gnome-calculator gnome-disk-utility gparted file-roller htop
-flatpak                                                               # App Store apps, sandboxed
+flatpak                                                               # Summit Store apps, sandboxed
 
 # --- system basics
 sudo locales tzdata console-setup keyboard-configuration earlyoom zram-tools

@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""The "About This …" item in Launchpad and the Summit menu names the computer it runs on: "About This iMac" on
+"""The "About This …" item in Apps and the Summit menu names the computer it runs on: "About This iMac" on
 an iMac (the name in /usr/share/applications), "About This Mac" on other Macs, "About This Computer" on anything
 else. Run as root by the installer and after every Summit update; it writes /usr/local/share/applications/
 summit-about.desktop, which takes the place of the /usr/share one, only where the name differs."""

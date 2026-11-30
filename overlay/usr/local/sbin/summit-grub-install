@@ -1,0 +1,10 @@
+#!/bin/sh
+# Summit OS: grub-install for new installs (the installer runs this in place of grub-install).
+# On UEFI computers it puts Microsoft-signed shim and Debian-signed GRUB on the drive, so a PC can start
+# Summit with Secure Boot switched on. The same files start Macs and PCs with Secure Boot off.
+efi=0
+for a in "$@"; do case "$a" in --target=*-efi|--efi-directory=*) efi=1 ;; esac; done
+if [ "$efi" = 1 ] && [ -e /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed ] && [ -e /usr/lib/shim/shimx64.efi.signed ]; then
+  exec grub-install --uefi-secure-boot "$@"
+fi
+exec grub-install "$@"

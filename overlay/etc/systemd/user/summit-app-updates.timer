@@ -1,5 +1,5 @@
 [Unit]
-Description=Update App Store apps once a day (switch: App Store → Options)
+Description=Update Summit Store apps once a day (switch: Summit Store → Options)
 
 [Timer]
 OnCalendar=daily

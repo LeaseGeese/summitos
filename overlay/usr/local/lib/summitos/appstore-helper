@@ -1,5 +1,5 @@
 #!/bin/bash
-# appstore-helper: the few App Store steps that need administrator rights. The App Store runs it through
+# appstore-helper: the few Summit Store steps that need administrator rights. The Summit Store runs it through
 # pkexec (you are asked for your password); it accepts only these three requests and checks what it is given.
 #   appstore-helper apt-install PACKAGE     install an app from Ubuntu's software library
 #   appstore-helper apt-remove PACKAGE      remove one again (refused if that would take system parts with it)

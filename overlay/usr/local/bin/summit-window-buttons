@@ -3,11 +3,11 @@
 
 Apps with a normal title bar get them from Summit's window manager, and apps that draw their own title
 bar get them from Summit's style files (see summit-appearance). This covers the rest, once per app:
-  - App Store (Flatpak) apps are allowed to read those style files
+  - Summit Store (Flatpak) apps are allowed to read those style files
   - Chrome, Chromium, Brave, Edge and Vivaldi are switched to "Use system title bar and borders"
   - Firefox is switched to the system title bar
 Each browser is changed once, while it is not running; if you later switch it back in the browser's own
-settings, that choice is kept. Runs at login, after updates and after App Store installs.
+settings, that choice is kept. Runs at login, after updates and after Summit Store installs.
 """
 import glob, json, os, shutil, subprocess, sys
 

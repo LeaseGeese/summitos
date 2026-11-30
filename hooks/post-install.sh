@@ -78,6 +78,25 @@ systemctl enable apparmor.service >/dev/null 2>&1 && systemctl start apparmor.se
 # ---------------------------------------------------------------- 2.0.5
 # "About This iMac" becomes "About This Mac" or "About This Computer" on other computers
 [ "${SUMMIT_LIVE:-0}" = 1 ] || python3 /usr/local/lib/summitos/device-names >/dev/null 2>&1 || true
+# ---------------------------------------------------------------- 2.1.1: beta channel
+# Summit is public from 2.1.1. Computers that ran it before then are the maintainer's own, and they become the
+# beta channel: they get each new version first, before it is released to everyone (Settings → Software Update →
+# Beta updates). Computers installed from a public USB image (2.1.1 or later) stay on the main channel.
+# (summit-update is busy installing this very update and holds its lock, so the setting is written here directly)
+if [ "${SUMMIT_FROM_BUILD:-0}" -gt 0 ] && [ "${SUMMIT_FROM_BUILD:-0}" -le 20100 ] && [ ! -e /var/lib/summit-update/beta-210 ]; then
+  if python3 - <<'PY'
+import json, os
+p = "/etc/summit/update.json"
+c = json.load(open(p))
+if c.get("branch") == "summit-2":
+    c["branch"] = "summit-2-beta"
+    with open(p + ".tmp", "w") as f: json.dump(c, f, indent=2)
+    os.chmod(p + ".tmp", 0o644); os.replace(p + ".tmp", p)
+    print("summit: this computer now gets beta updates (Settings → Software Update → Beta updates)")
+PY
+  then touch /var/lib/summit-update/beta-210; fi
+fi
+
 # ---------------------------------------------------------------- 2.1.0: memory
 # compressed memory first, then the SSD for what is used least (summit-memory, from the next start-up on; this
 # update asks for a restart). zram still starts first at every boot and is the fallback whenever the drive can't

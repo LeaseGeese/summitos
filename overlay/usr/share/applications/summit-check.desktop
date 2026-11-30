@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Check This Computer
+Comment=See how well Summit works on this computer: graphics, Wi-Fi, sound, battery and more
+Keywords=hardware;compatibility;drivers;wifi;graphics;battery;report;ready;
+Exec=summit-check
+Icon=summitos
+Terminal=false
+Categories=System;
+StartupWMClass=summit-check
