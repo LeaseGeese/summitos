@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Summit OS</title>
+<meta name="description" content="Summit OS is a free, Mac-like operating system that makes older PCs and Intel Macs feel calm and quick again. Try it from a USB stick, then install it if you like it.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Summit OS">
+<meta property="og:description" content="A free, Mac-like operating system that gives older computers a second life.">
+<meta property="og:image" content="https://leasegeese.github.io/summitos/img/personalize-1600.jpg">
+<link rel="icon" href="img/summitos.svg" type="image/svg+xml">
+<link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preload" href="fonts/InterDisplay-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Inter"; src: url(fonts/Inter-Regular.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Inter"; src: url(fonts/Inter-Medium.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Inter"; src: url(fonts/Inter-SemiBold.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Inter Display"; src: url(fonts/InterDisplay-SemiBold.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Inter Display"; src: url(fonts/InterDisplay-Bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+
+/* Summit's own colours: the snow and granite of its wallpaper, and its default accent blue */
+:root {
+  --snow: #f5f7fa;
+  --paper: #ffffff;
+  --ink: #141c24;
+  --granite: #55626f;
+  --rule: #dce3ea;
+  --summit: #2f6ff0;
+  --summit-press: #1f57d0;
+  --glacier: #e8eff8;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-edge: rgba(255, 255, 255, 0.55);
+  --glass-ink: #1a232c;
+  --bar: rgba(246, 248, 250, 0.72);
+  --shadow: 0 28px 70px rgba(12, 32, 44, 0.30), 0 2px 8px rgba(12, 32, 44, 0.12);
+  --settle: cubic-bezier(0.25, 0.46, 0.35, 1);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --snow: #0e151c; --paper: #151f29; --ink: #e9eef3; --granite: #9babba; --rule: #243140;
+    --summit: #5b8df6; --summit-press: #7aa3f8; --glacier: #162230;
+    --glass: rgba(28, 36, 46, 0.58); --glass-edge: rgba(255, 255, 255, 0.14); --glass-ink: #eef2f6;
+    --bar: rgba(16, 22, 30, 0.68);
+    --shadow: 0 28px 70px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --snow: #0e151c; --paper: #151f29; --ink: #e9eef3; --granite: #9babba; --rule: #243140;
+  --summit: #5b8df6; --summit-press: #7aa3f8; --glacier: #162230;
+  --glass: rgba(28, 36, 46, 0.58); --glass-edge: rgba(255, 255, 255, 0.14); --glass-ink: #eef2f6;
+  --bar: rgba(16, 22, 30, 0.68);
+  --shadow: 0 28px 70px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--snow); color: var(--ink);
+  font: 400 17px/1.6 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; display: block; }
+a { color: var(--summit); text-underline-offset: 3px; }
+a:hover { color: var(--summit-press); }
+:focus-visible { outline: 3px solid var(--summit); outline-offset: 3px; border-radius: 6px; }
+.wrap { width: min(1120px, 100% - 32px); margin-inline: auto; }
+
+/* ---------- the menu bar: the site's navigation, drawn the way Summit draws its own */
+.menubar {
+  position: sticky; top: 0; z-index: 10; height: 34px;
+  display: flex; align-items: center; gap: 4px; padding: 0 10px;
+  background: var(--bar); color: var(--glass-ink);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+  border-bottom: 1px solid var(--glass-edge);
+  font-size: 14px;
+}
+.menubar a { color: inherit; text-decoration: none; padding: 3px 10px; border-radius: 6px; line-height: 1.4; }
+.menubar a:hover { background: rgba(127, 127, 127, 0.16); color: inherit; }
+.menubar .home { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.menubar .glyph { width: 17px; height: 17px; flex: none; }
+.menubar .clock { margin-left: auto; padding-right: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- the hero: a Summit desktop */
+.desktop {
+  position: relative; overflow: hidden; margin-top: -34px; padding-top: 34px;
+  min-height: min(100svh, 940px); display: grid; grid-template-rows: 1fr auto;
+  background: #3a5f66;
+}
+.desktop picture, .desktop picture img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.desktop picture img { object-fit: cover; object-position: 50% 78%; }
+.desktop .stage { position: relative; display: flex; align-items: center; padding: clamp(32px, 7vh, 88px) 0 32px; }
+.window {
+  width: min(620px, 100%); border-radius: 14px; overflow: hidden;
+  background: var(--glass); color: var(--glass-ink);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5); backdrop-filter: blur(28px) saturate(1.5);
+  border: 1px solid var(--glass-edge); box-shadow: var(--shadow);
+}
+.titlebar { height: 38px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 14px; }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.18); }
+.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.titlebar span { font-size: 13px; font-weight: 600; opacity: .72; }
+.window .body { padding: 22px clamp(24px, 5vw, 44px) 36px; }
+h1 {
+  font: 700 clamp(44px, 7.2vw, 76px)/1.0 "Inter Display", "Inter", system-ui, sans-serif;
+  letter-spacing: -0.028em; margin: 0 0 20px; text-wrap: balance;
+}
+.lead { font-size: clamp(18px, 2.1vw, 21px); line-height: 1.5; margin: 0 0 28px; max-width: 34em; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px;
+  border-radius: 12px; font: 600 16px/1 "Inter", system-ui, sans-serif; text-decoration: none;
+  background: var(--summit); color: #fff; border: 0;
+  transition: background-color .18s var(--settle), transform .18s var(--settle);
+}
+.button:hover { background: var(--summit-press); color: #fff; }
+.button:active { transform: scale(0.98); }
+.button.quiet { background: rgba(127, 140, 155, 0.18); color: inherit; }
+.button.quiet:hover { background: rgba(127, 140, 155, 0.28); color: inherit; }
+.fine { font-size: 14px; margin: 16px 0 0; opacity: .78; }
+
+.dock {
+  justify-self: center; margin-bottom: 14px; position: relative;
+  display: flex; align-items: flex-end; gap: 6px; padding: 7px 9px;
+  border-radius: 20px; background: rgba(255, 255, 255, 0.30); border: 1px solid rgba(255, 255, 255, 0.40);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: 0 12px 34px rgba(10, 30, 40, 0.25);
+}
+.dock img { width: 52px; height: 52px; }
+.dock .sep { width: 1px; align-self: stretch; margin: 4px 3px; background: rgba(255, 255, 255, 0.45); }
+
+/* the one moment of motion: the window opens the way Summit's windows do */
+@media (prefers-reduced-motion: no-preference) {
+  .window { animation: open .62s var(--settle) .12s both; }
+  .dock { animation: rise .7s var(--settle) .3s both; }
+  @keyframes open { from { opacity: 0; transform: translateY(10px) scale(0.965); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+}
+
+/* ---------- the rest of the page */
+section { padding: clamp(64px, 10vw, 120px) 0 0; }
+h2 {
+  font: 600 clamp(30px, 4.2vw, 44px)/1.08 "Inter Display", "Inter", system-ui, sans-serif;
+  letter-spacing: -0.02em; margin: 0 0 16px; text-wrap: balance; max-width: 18em;
+}
+h3 { font: 600 19px/1.3 "Inter", system-ui, sans-serif; margin: 0 0 6px; letter-spacing: -0.005em; }
+.intro { font-size: 19px; color: var(--granite); max-width: 36em; margin: 0 0 36px; }
+p { margin: 0 0 14px; }
+
+/* tour: one big real screenshot, chosen by name */
+.tour { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: clamp(24px, 4vw, 56px); align-items: start; }
+.tabs { display: grid; gap: 4px; }
+.tab {
+  text-align: left; font: inherit; color: inherit; background: none; border: 0; cursor: pointer;
+  padding: 14px 16px; border-radius: 12px; border-left: 3px solid transparent;
+}
+.tab strong { display: block; font-weight: 600; font-size: 17px; }
+.tab span { display: block; color: var(--granite); font-size: 15px; line-height: 1.5; margin-top: 2px; }
+.tab:hover { background: var(--glacier); }
+.tab[aria-selected="true"] { background: var(--glacier); border-left-color: var(--summit); }
+.shots { position: relative; aspect-ratio: 16 / 9; }
+.shot { position: absolute; inset: 0; margin: 0; }
+.shot img { width: 100%; height: 100%; object-fit: cover; border-radius: 12px; box-shadow: 0 24px 60px rgba(12, 32, 44, 0.22), 0 0 0 1px var(--rule); }
+.js .shot { opacity: 0; visibility: hidden; transition: opacity .42s var(--settle), visibility 0s .42s; }
+.js .shot.on { opacity: 1; visibility: visible; transition: opacity .42s var(--settle); }
+.nojs .shots { aspect-ratio: auto; display: grid; gap: 24px; }
+.nojs .shot { position: static; }
+
+/* will it run */
+.specs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 48px; margin: 0; }
+.specs div { padding: 18px 0; border-top: 1px solid var(--rule); }
+.specs dt { font-weight: 600; }
+.specs dd { margin: 2px 0 0; color: var(--granite); }
+.check { margin-top: 36px; padding: 24px 28px; border-radius: 14px; background: var(--glacier); max-width: 760px; }
+.check p { margin: 0; }
+
+/* three steps: a real sequence, so numbered */
+.steps { list-style: none; padding: 0; margin: 32px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 40px; counter-reset: step; }
+.steps li { counter-increment: step; position: relative; padding-top: 64px; }
+.steps li::before {
+  content: counter(step); position: absolute; top: 0; left: 0; width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center; font: 700 20px/1 "Inter Display", "Inter", sans-serif;
+  color: var(--summit); background: var(--glacier); border: 1px solid var(--rule);
+}
+.steps p { color: var(--granite); }
+.more { margin-top: 32px; font-weight: 500; }
+
+/* private and secure */
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 32px 64px; max-width: 980px; margin-top: 32px; }
+.facts p { color: var(--granite); margin: 0; }
+
+footer { margin-top: clamp(72px, 10vw, 128px); padding: 40px 0 56px; border-top: 1px solid var(--rule); color: var(--granite); font-size: 14px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 16px; font-size: 15px; font-weight: 500; }
+footer p { max-width: 62em; margin: 0 0 8px; }
+
+@media (max-width: 760px) {
+  .menubar .clock, .menubar .opt { display: none; }
+  .tour { grid-template-columns: 1fr; }
+  .tabs { grid-template-columns: repeat(2, 1fr); }
+  .tab span { display: none; }
+  .dock img { width: 40px; height: 40px; }
+  .dock .opt { display: none; }
+  .window .body { padding-bottom: 28px; }
+}
+@media (max-width: 420px) {
+  .actions .button { width: 100%; }
+}
+</style>
+</head>
+<body class="nojs">
+<script>document.body.className = "js";</script>
+
+<header class="menubar">
+  <a class="home" href="#top" aria-label="Summit OS, back to the top"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><g transform="translate(0 -0.5) scale(0.125)" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round"><path d="M50 30 L90 98 L10 98 Z"/><path d="M86 56 L118 98 L103.92 98 L82.17 61.02 Z"/></g></svg>Summit OS</a>
+  <a href="#download">Download</a>
+  <a href="https://github.com/LeaseGeese/summitos/blob/summit-2/docs/INSTALL.md">Install guide</a>
+  <a class="opt" href="https://github.com/LeaseGeese/summitos">GitHub</a>
+  <span class="clock" id="clock" aria-hidden="true"></span>
+</header>
+
+<main id="top">
+  <div class="desktop">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="img/hero-dark-800.jpg 800w, img/hero-dark-1280.jpg 1280w, img/hero-dark-1920.jpg 1920w" sizes="100vw">
+      <img src="img/hero-light-1920.jpg" srcset="img/hero-light-800.jpg 800w, img/hero-light-1280.jpg 1280w, img/hero-light-1920.jpg 1920w" sizes="100vw" alt="">
+    </picture>
+    <div class="stage wrap">
+      <div class="window" role="group" aria-labelledby="title">
+        <div class="titlebar" aria-hidden="true"><div class="lights"><i></i><i></i><i></i></div><span>Welcome to Summit</span><div></div></div>
+        <div class="body">
+          <h1 id="title">Your computer isn’t finished.</h1>
+          <p class="lead">Summit OS is a free, Mac-like operating system that makes older PCs and Intel Macs feel calm and quick again. Try it from a USB stick first: nothing changes until you install.</p>
+          <div class="actions" id="download">
+            <a class="button" id="get" href="https://github.com/LeaseGeese/summitos/releases/latest">Download Summit OS</a>
+            <a class="button quiet" href="https://github.com/LeaseGeese/summitos/blob/summit-2/docs/INSTALL.md">Read the install guide</a>
+          </div>
+          <p class="fine" id="what">Version <span id="ver">2.1.1</span>, <span id="size">about 1.2 GB</span>, for 64-bit PCs and Intel Macs.</p>
+        </div>
+      </div>
+    </div>
+    <div class="dock" aria-hidden="true">
+      <img src="img/dock/summit-files.svg" alt=""><img src="img/dock/summit-launchpad.svg" alt=""><img src="img/dock/summit-appstore.svg" alt="">
+      <img src="img/dock/summit-web.svg" alt=""><img class="opt" src="img/dock/summit-terminal.svg" alt=""><img class="opt" src="img/dock/summit-textedit.svg" alt="">
+      <img class="opt" src="img/dock/summit-calculator.svg" alt=""><img class="opt" src="img/dock/summit-monitor.svg" alt=""><img src="img/dock/summit-settings.svg" alt="">
+      <span class="sep"></span><img src="img/dock/summit-trash.svg" alt="">
+    </div>
+  </div>
+
+  <section class="wrap" aria-labelledby="like">
+    <h2 id="like">Made for the computer you have</h2>
+    <p class="intro">Summit started on a 2014 iMac that was too good to throw away. It runs only what it uses, stretches the memory you have, and looks after itself, so you can just get on with things.</p>
+    <div class="tour">
+      <div class="tabs" role="tablist" aria-label="A look around Summit">
+        <button class="tab" role="tab" id="t1" aria-controls="s1" aria-selected="true"><strong>Make it yours</strong><span>Your picture and name, Light, Dark or Auto at sunset, and an accent colour that can follow your wallpaper.</span></button>
+        <button class="tab" role="tab" id="t2" aria-controls="s2" aria-selected="false" tabindex="-1"><strong>Say hello</strong><span>Sign in and Summit greets you by name, then drifts out of the way. Motion is calm, never rushed.</span></button>
+        <button class="tab" role="tab" id="t3" aria-controls="s3" aria-selected="false" tabindex="-1"><strong>Control Center</strong><span>Wi-Fi, Bluetooth, Dark Mode, Night Shift and sound, one click away in the menu bar.</span></button>
+      </div>
+      <div class="shots">
+        <figure class="shot on" id="s1" role="tabpanel" aria-labelledby="t1">
+          <img src="img/personalize-1600.jpg" srcset="img/personalize-960.jpg 960w, img/personalize-1600.jpg 1600w" sizes="(max-width: 760px) 100vw, 780px" alt="Summit's Settings window open at Personalize, on a desert wallpaper: a picture and name at the top, then Light, Dark and Auto, and a row of accent colours." loading="lazy">
+        </figure>
+        <figure class="shot" id="s2" role="tabpanel" aria-labelledby="t2">
+          <img src="img/hello-1600.jpg" srcset="img/hello-960.jpg 960w, img/hello-1600.jpg 1600w" sizes="(max-width: 760px) 100vw, 780px" alt="A small glass card saying “Hello, Test.” with the date, floating over a mountain wallpaper just after signing in." loading="lazy">
+        </figure>
+        <figure class="shot" id="s3" role="tabpanel" aria-labelledby="t3">
+          <img src="img/control-center-1600.jpg" srcset="img/control-center-960.jpg 960w, img/control-center-1600.jpg 1600w" sizes="(max-width: 760px) 100vw, 780px" alt="Control Center open below the menu bar: Wi-Fi, Bluetooth, Dark Mode, Night Shift, Focus and AirPlay tiles, a volume slider and accent colours." loading="lazy">
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="run">
+    <h2 id="run">Will it run on my computer?</h2>
+    <p class="intro">Very likely, if it was made in the last fifteen years or so.</p>
+    <dl class="specs">
+      <div><dt>Processor</dt><dd>Any 64-bit Intel or AMD processor.</dd></div>
+      <div><dt>Memory</dt><dd>2 GB at least. 4 GB or more is comfortable.</dd></div>
+      <div><dt>Drive</dt><dd>12 GB or more. An SSD is the upgrade that makes the biggest difference.</dd></div>
+      <div><dt>Macs</dt><dd>Most Intel Macs made before 2018. Not Macs with Apple’s T2 chip, and not Apple silicon.</dd></div>
+      <div><dt>PCs</dt><dd>UEFI or BIOS. Secure Boot can stay switched on.</dd></div>
+      <div><dt>Something else to keep?</dt><dd>Installing erases a drive. Keep Windows or macOS by installing Summit on a second drive.</dd></div>
+    </dl>
+    <div class="check">
+      <p><strong>Not sure? Ask the computer.</strong> Start Summit from the USB stick and the first window checks this computer for you: graphics, Wi-Fi, sound, Bluetooth, the battery and the drives, each with a plain answer about what works.</p>
+    </div>
+  </section>
+
+  <section class="wrap" aria-labelledby="how">
+    <h2 id="how">Three steps from download to desktop</h2>
+    <ol class="steps">
+      <li><h3>Download</h3><p>Get the USB image, about 1.2 GB. Its checksums are signed, so you can check it really came from Summit.</p></li>
+      <li><h3>Write it to a USB stick</h3><p>Use <a href="https://etcher.balena.io/">balenaEtcher</a> on any computer, or <a href="https://rufus.ie/">Rufus</a> on Windows in DD Image mode. Any stick of 8 GB or more; it will be erased.</p></li>
+      <li><h3>Start from the stick</h3><p>On a Mac, hold Option at startup and choose EFI Boot. On a PC, press the boot menu key, often F12. Try Summit, then double-click Install Summit OS.</p></li>
+    </ol>
+    <p class="more"><a href="https://github.com/LeaseGeese/summitos/blob/summit-2/docs/INSTALL.md">The full install guide, with boot keys for every maker</a></p>
+  </section>
+
+  <section class="wrap" aria-labelledby="safe">
+    <h2 id="safe">Private and secure, without the homework</h2>
+    <div class="facts">
+      <div><h3>Nothing about you leaves the computer</h3><p>No account to make, no ads, no tracking. Summit doesn’t collect anything.</p></div>
+      <div><h3>Closed to strangers</h3><p>The firewall turns away every incoming connection until you switch on a sharing feature, and then lets in only your own network.</p></div>
+      <div><h3>Your files, locked with your password</h3><p>Encrypt your home folder in Settings → Privacy &amp; Security, with a recovery key in case you forget.</p></div>
+      <div><h3>Updates you can trust, and undo</h3><p>Every Summit update is signed and checked before it is installed, and can be rolled back. Debian’s security fixes arrive every day.</p></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <nav aria-label="More about Summit">
+      <a href="https://github.com/LeaseGeese/summitos">Source code</a>
+      <a href="https://github.com/LeaseGeese/summitos/releases">All releases</a>
+      <a href="https://github.com/LeaseGeese/summitos/issues">Report a problem</a>
+      <a href="https://github.com/LeaseGeese/summitos/blob/summit-2/docs/SECURITY.md">Security details</a>
+    </nav>
+    <p>Summit OS is free software under the GNU General Public License, version 3 or later. It is built from Debian packages, and is not made or endorsed by Debian or affiliated with Apple Inc. Mac, iMac and AirPlay are trademarks of Apple Inc.</p>
+    <p>Wallpaper photograph: “Mountain” by Andy Betts, CC BY-SA 4.0. Typeface: Inter by Rasmus Andersson, SIL Open Font License.</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  // the menu bar's clock, as Summit shows it
+  var clock = document.getElementById("clock");
+  function tick() {
+    var d = new Date();
+    clock.textContent = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + "  " +
+                        d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  tick(); setInterval(tick, 15000);
+
+  // the tour: one screenshot at a time, arrow keys move between names
+  var tabs = Array.prototype.slice.call(document.querySelectorAll(".tab"));
+  function show(i, focus) {
+    tabs.forEach(function (t, k) {
+      var on = k === i;
+      t.setAttribute("aria-selected", on ? "true" : "false");
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute("aria-controls")).classList.toggle("on", on);
+    });
+    if (focus) tabs[i].focus();
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener("click", function () { show(i, false); });
+    t.addEventListener("keydown", function (e) {
+      var k = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (k) { e.preventDefault(); show((i + k + tabs.length) % tabs.length, true); }
+    });
+  });
+
+  // the newest release, straight from GitHub; the link above works without it
+  fetch("https://api.github.com/repos/LeaseGeese/summitos/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rel) {
+      if (!rel || !rel.assets) return;
+      var iso = rel.assets.filter(function (a) { return /-amd64\.iso$/.test(a.name); })[0];
+      if (!iso) return;
+      document.getElementById("get").href = iso.browser_download_url;
+      document.getElementById("ver").textContent = (rel.tag_name || "").replace(/^v/, "") || document.getElementById("ver").textContent;
+      document.getElementById("size").textContent = (iso.size / 1e9).toFixed(1) + " GB";
+    })
+    .catch(function () {});
+})();
+</script>
+</body>
+</html>
